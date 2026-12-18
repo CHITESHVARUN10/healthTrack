@@ -42,6 +42,7 @@ struct CardioStart: View {
 }
 
 struct PhoneCardioView: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(PhoneCardioTracker.self) private var cardio
     @State private var finishing = false
     @Binding var summary: CardioSession?
@@ -53,7 +54,7 @@ struct PhoneCardioView: View {
                 Spacer()
                 HeartReading(bpm: cardio.heartRate)
             }
-            Text("\(Forge.number(cardio.distance / 1000)) km").font(Forge.figure(64))
+            Text("\(Forge.number(cardio.distance / 1000)) km").font(theme.figure(64))
             TimelineView(.periodic(from: .now, by: 1)) { time in
                 LabeledContent("Moving time", value: Forge.time(cardio.elapsed(at: time.date)))
             }

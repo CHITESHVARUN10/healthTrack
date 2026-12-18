@@ -47,6 +47,7 @@ struct SplitSetup: View {
 }
 
 private struct SplitEditor: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(PhoneAppModel.self) private var model
     @Environment(\.colorScheme) private var mode
     let kind: SplitKind
@@ -96,7 +97,7 @@ private struct SplitEditor: View {
                         DayEditor(day: $day)
                     } label: {
                         HStack(spacing: 16) {
-                            Text("\(i + 1)").font(Forge.figure(36)).foregroundStyle(Forge.accent(mode))
+                            Text("\(i + 1)").font(theme.figure(36)).foregroundStyle(theme.accent(mode))
                                 .frame(minWidth: 26)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(day.title).font(.headline)

@@ -5,6 +5,9 @@ struct SettingsView: View {
     @Environment(PhoneAppModel.self) private var model
     @Binding var setup: Bool
     @State private var status = ""
+    @Environment(\.trainingTheme) private var theme
+    @Environment(\.colorScheme) private var mode
+    @State private var choosingTheme = false
     @State private var reading = false
     @State private var confirmDemo = false
 
@@ -14,6 +17,14 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Button { choosingTheme = true } label: {
+                HStack {
+                    Label("Theme", systemImage: "paintpalette")
+                    Spacer()
+                    Text(theme.id.displayName).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.secondary)
+                }.frame(minHeight: 44)
+            }
             Section("Training") {
                 Picker("Weight", selection: binding(\.unit)) {
                     ForEach(WeightUnit.allCases, id: \.self) { unit in Text(unit.rawValue).tag(unit) }
@@ -71,6 +82,12 @@ struct SettingsView: View {
             #endif
         }
         .navigationTitle("Settings")
+        .scrollContentBackground(theme.id == .forge ? .automatic : .hidden)
+        .background(theme.id == .forge ? Color.clear : theme.page(mode))
+        .navigationDestination(isPresented: $choosingTheme) { ThemePicker() }
+        #if DEBUG
+        .onAppear { if Review.isOneOf("themes") { choosingTheme = true } }
+        #endif
         .alert("WatchTrack", isPresented: Binding(get: { !status.isEmpty }, set: { if !$0 { status = "" } })) {
             Button("OK") {}
         } message: { Text(status) }

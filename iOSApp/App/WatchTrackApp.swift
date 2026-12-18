@@ -6,9 +6,18 @@ import WatchTrackKit
 struct WatchTrackApp: App {
     @State private var model = PhoneAppModel.shared
 
+    private var theme: TrainingTheme {
+        #if DEBUG
+        if let review = TrainingTheme.review { return TrainingTheme(review) }
+        #endif
+        return TrainingTheme(model.profile.theme)
+    }
+
     var body: some Scene {
         WindowGroup {
             PhoneRootView()
+                .environment(\.trainingTheme, theme)
+                .preferredColorScheme(theme.scheme)
                 .environment(model)
                 .environment(model.live)
                 .environment(model.body)

@@ -170,6 +170,7 @@ extension PhoneAppModel {
 }
 
 struct CheckInPrompt: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(BodyTracker.self) private var tracker
     @Environment(PhoneAppModel.self) private var model
     @Environment(\.colorScheme) private var mode
@@ -200,7 +201,7 @@ struct CheckInPrompt: View {
             AdaptiveRow {
                 HStack(spacing: 12) {
                     Image(systemName: "scalemass.fill")
-                        .font(.title2).foregroundStyle(Forge.accent(mode))
+                        .font(.title2).foregroundStyle(theme.accent(mode))
                     VStack(alignment: .leading, spacing: 3) {
                         Text(suggestion ? "New weight in Health" : due ? "Weigh-in due" :
                                 schedule.isHeightDue ? "Add your height" : "Next weigh-in").font(.headline)
@@ -215,10 +216,10 @@ struct CheckInPrompt: View {
                 }
                 Spacer(minLength: 0)
                 Text(suggestion ? "Review" : due || !schedule.isHeightDue ? "Weigh in" : "Add height")
-                    .font(.headline).foregroundStyle(Forge.accent(mode))
+                    .font(.headline).foregroundStyle(theme.accent(mode))
             }
             .multilineTextAlignment(.leading).padding(14)
-            .background(Forge.accent(mode).opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+            .background(theme.accent(mode).opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
     }
@@ -247,6 +248,7 @@ private struct HealthWeight: View {
 }
 
 struct WeighInSheet: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @Environment(PhoneAppModel.self) private var model
     @Environment(BodyTracker.self) private var tracker
@@ -283,7 +285,7 @@ struct WeighInSheet: View {
                 Section {
                     HStack {
                         TextField("Weight", text: $weight)
-                            .font(Forge.figure(48)).keyboardType(.decimalPad).focused($focused)
+                            .font(theme.figure(48)).keyboardType(.decimalPad).focused($focused)
                         Text(model.profile.unit.rawValue).font(.title2.bold())
                     }
                     if tracker.isHeightDue || heightOnly {

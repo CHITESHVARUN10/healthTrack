@@ -16,6 +16,7 @@ private extension PersonalRecord {
 }
 
 struct RecordNotice: View {
+    @Environment(\.trainingTheme) private var theme
     let kinds: [RecordKind]
     var body: some View {
         if !kinds.isEmpty {
@@ -28,7 +29,7 @@ struct RecordNotice: View {
                 Spacer()
             }
             .padding(14).foregroundStyle(Forge.iron)
-            .background(Forge.saffron, in: RoundedRectangle(cornerRadius: 14))
+            .background(theme.plate, in: RoundedRectangle(cornerRadius: 14))
             .accessibilityElement(children: .combine)
         }
     }
@@ -52,6 +53,7 @@ struct FreshRecords: View {
 }
 
 struct RecordsWall: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(PhoneAppModel.self) private var model
     @Query(sort: \PersonalRecord.achievedAt, order: .reverse) private var rows: [PersonalRecord]
     @State private var manual = false
@@ -96,7 +98,7 @@ struct RecordsWall: View {
                                     .font(.subheadline).foregroundStyle(.logSecondary)
                             }
                             Spacer()
-                            Text(row.label(row.value, in: model.profile.unit)).font(Forge.figure(30))
+                            Text(row.label(row.value, in: model.profile.unit)).font(theme.figure(30))
                             Image(systemName: "chevron.right").font(.footnote).accessibilityHidden(true)
                         }.frame(minHeight: 48).multilineTextAlignment(.leading).contentShape(Rectangle())
                     }.buttonStyle(.plain)
@@ -120,6 +122,7 @@ struct RecordsWall: View {
 }
 
 struct SubjectRecords: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(PhoneAppModel.self) private var model
     @Query(sort: \PersonalRecord.achievedAt, order: .reverse) private var records: [PersonalRecord]
     private var rows: [PersonalRecord] { records.filter { $0.subjectID == id } }
@@ -179,7 +182,7 @@ struct SubjectRecords: View {
         Button { detail = row } label: {
             AdaptiveRow {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(row.label(row.value, in: model.profile.unit)).font(Forge.figure(current ? 38 : 26))
+                    Text(row.label(row.value, in: model.profile.unit)).font(theme.figure(current ? 38 : 26))
                     if let prior = row.previousValue {
                         Text("Previously \(row.label(prior, in: model.profile.unit))").font(.subheadline).foregroundStyle(.logSecondary)
                     }
@@ -193,6 +196,7 @@ struct SubjectRecords: View {
 }
 
 private struct RecordDetail: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(PhoneAppModel.self) private var model
     @Environment(\.colorScheme) private var mode
     @Query(sort: \ProgressMedia.capturedAt) private var media: [ProgressMedia]
@@ -207,7 +211,7 @@ private struct RecordDetail: View {
             VStack(alignment: .leading, spacing: 8) {
                 PageHeading(record.kind.displayName)
                 Text(record.label(record.value, in: model.profile.unit))
-                    .font(Forge.figure(58)).foregroundStyle(Forge.accent(mode))
+                    .font(theme.figure(58)).foregroundStyle(theme.accent(mode))
                 Text(record.achievedAt.formatted(date: .long, time: .shortened))
                 if let previous = record.previousValue {
                     Text("Previously \(record.label(previous, in: model.profile.unit))").foregroundStyle(.logSecondary)

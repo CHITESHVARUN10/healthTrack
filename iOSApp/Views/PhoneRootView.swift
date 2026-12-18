@@ -4,6 +4,7 @@ import SwiftUI
 import WatchTrackKit
 
 struct PhoneRootView: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(PhoneAppModel.self) private var model
     @Environment(LiveWorkoutMirror.self) private var live
     @Environment(\.colorScheme) private var mode
@@ -38,9 +39,9 @@ struct PhoneRootView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { UndoNotice(removal: removal) }
         .environment(removal)
         .environment(phoneCardio)
-        .tint(Forge.accent(mode))
+        .tint(theme.accent(mode))
         .sheet(isPresented: $setup, onDismiss: { skipped = true }) {
-            SplitSetup(existing: splitToEdit).tint(Forge.accent(mode))
+            SplitSetup(existing: splitToEdit).tint(theme.accent(mode))
         }
         .onAppear {
             guard !initialized else { return }
@@ -50,7 +51,7 @@ struct PhoneRootView: View {
             if args.contains("-demoData") { DemoData.seed(model) }
             if Review.isOneOf("progress", "exercise", "cardio", "steps", "steps30", "records", "manual", "bests", "record", "attach", "picker", "cardioRecords") { tab = 1 }
             if Review.isOneOf("body", "measurements", "weigh", "photos", "media", "compare", "overlay", "import", "camera", "video") { tab = 4 }
-            if Review.isOneOf("settings") { tab = 3 }
+            if Review.isOneOf("settings", "themes") { tab = 3 }
             if Review.isOneOf("visits", "treadmill") { tab = 2 }
             #if targetEnvironment(simulator)
             if args.contains("-sampleLibrary") {
@@ -98,6 +99,7 @@ struct PhoneRootView: View {
 }
 
 struct LogPage<Content: View>: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(\.colorScheme) private var mode
     @ViewBuilder let content: () -> Content
 
@@ -107,19 +109,37 @@ struct LogPage<Content: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 22).padding(.vertical, 14)
         }
-        .background(Forge.page(mode))
-        .foregroundStyle(Forge.ink(mode))
+        .background(theme.page(mode))
+        .foregroundStyle(theme.ink(mode))
         .scrollDismissesKeyboard(.interactively)
     }
 }
 
 struct DayHeading: View {
+    @Environment(\.trainingTheme) private var theme
+    @Environment(\.colorScheme) private var mode
     let title: String
     let index: Int
     let count: Int
     @ScaledMetric(relativeTo: .largeTitle) private var titleSize = 56.0
 
     var body: some View {
+        if theme.id != .forge {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label("Day \(index + 1) of \(count)", systemImage: "chevron.down")
+                        .font(.subheadline.bold()).foregroundStyle(theme.accent(mode))
+                    Text(theme.id == .bumperPlate ? title.uppercased() : title)
+                        .font(theme.heading(min(78, titleSize * 1.15)))
+                        .lineLimit(2).minimumScaleFactor(0.55).multilineTextAlignment(.leading)
+                        .modifier(HeadingInk())
+                }
+                Spacer(minLength: 0)
+                if theme.id != .thermal {
+                    DayMark(count: count, index: index).frame(width: 94, height: 88).accessibilityHidden(true)
+                }
+            }.contentShape(Rectangle())
+        } else {
         VStack(alignment: .leading, spacing: 3) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
@@ -129,6 +149,15 @@ struct DayHeading: View {
                 }
                 VStack(alignment: .leading) { name; bar.frame(width: 145, height: 62) }
             }
+        }
+    }
+
+    }
+
+    private struct HeadingInk: ViewModifier {
+        @Environment(\.trainingTheme) private var theme
+        func body(content: Content) -> some View {
+            if theme.id == .meetPoster { content.displayInk(large: true) } else { content }
         }
     }
 
@@ -143,9 +172,10 @@ struct DayHeading: View {
 }
 
 struct PageHeading: View {
+    @Environment(\.trainingTheme) private var theme
     let title: String
     init(_ title: String) { self.title = title }
-    var body: some View { Text(title).font(.title2.weight(.heavy).width(.condensed)).accessibilityAddTraits(.isHeader) }
+    var body: some View { Text(title).font(theme.section).accessibilityAddTraits(.isHeader) }
 }
 
 extension PhoneAppModel {

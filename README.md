@@ -166,3 +166,26 @@ iOSApp/
   - Recognising the exercise automatically from motion (Core ML on 100 Hz+ data from
     `CMBatchedSensorManager`)
   - Rest-timer complications
+
+## Themes
+
+Five themes, chosen in iPhone **Settings → Theme**. The watch follows the phone (the choice is `AthleteProfile.theme`, synced with the profile).
+
+| Theme | Idea |
+|---|---|
+| Forge (default) | The original lapis-and-saffron look. |
+| Bumper plate | Olympic plate colours. Weights are drawn as loaded plates, and each rep slides a plate onto the bar. |
+| Thermal | Effort as heat, from cool violet to white-hot. Glowing numbers and heat-gradient charts. |
+| Meet poster | A riso-printed meet flyer: fluoro pink and blue, off-register numbers, halftone charts. |
+| Wall timer | The LED gym interval clock: dot-matrix digits, amber for work, red for rest, cyan for heart rate. |
+
+Tokens live in `Design/TrainingTheme.swift`, and per-theme marks (rep progress, charts, day marks) in `Design/TrainingMarks.swift`. Exercise charts are in `TrendPlot` (`iOSApp/Views/ProgressScreen.swift`). The fonts are open-licence (OFL) and bundled in `Design/Fonts`. Mockups are in `docs/themes/`, and simulator captures of every theme are in `docs/screenshots/themes/`.
+
+To add a theme:
+1. Add a case to `AppTheme`.
+2. Fill in its values in the `TrainingTheme` switches.
+3. Give it a branch in `TrainingMarks`, `DayMark` and `TrendPlot.marks`.
+
+The compiler flags every switch you miss.
+
+Debug builds accept `-reviewTheme <id>` to force a theme, for example `-reviewTheme wallTimer`.

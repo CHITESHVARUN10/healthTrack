@@ -3,12 +3,33 @@ import SwiftUI
 import WatchTrackKit
 
 struct WatchRootView: View {
+    @Environment(WatchAppModel.self) private var model
+    private var theme: TrainingTheme {
+        #if DEBUG
+        if let review = TrainingTheme.review { return TrainingTheme(review) }
+        #endif
+        return TrainingTheme(model.profile.theme)
+    }
+
     @Environment(StrengthWorkoutController.self) private var strength
     @Environment(CardioWorkoutController.self) private var cardio
     @State private var busy = false
+    @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.isLuminanceReduced) private var dim
 
     var body: some View {
+        #if DEBUG
+        if let fixture = WatchSample.launch {
+            fixture.environment(\.trainingTheme, theme)
+        } else {
+            app.environment(\.trainingTheme, theme)
+        }
+        #else
+        app.environment(\.trainingTheme, theme)
+        #endif
+    }
+
+    private var app: some View {
         Group {
             if strength.isActive {
                 if strength.phase == .choosingExercise {
@@ -30,8 +51,10 @@ struct WatchRootView: View {
                 WatchHome(busy: $busy)
             }
         }
-        .tint(dim ? Forge.chalk.opacity(0.6) : Forge.powder)
-        .transaction { if dim { $0.disablesAnimations = true } }
+        .tint(dim ? WatchTheme.lowPower : theme.action)
+        .foregroundStyle(dim ? WatchTheme.lowPower : WatchTheme.ink)
+        .background(WatchTheme.field)
+        .transaction { if dim || reduce { $0.disablesAnimations = true } }
         .alert("Workout update", isPresented: Binding(get: {
             strength.errorMessage != nil || cardio.errorMessage != nil
         }, set: { if !$0 { strength.errorMessage = nil; cardio.errorMessage = nil } })) {
@@ -55,16 +78,23 @@ private struct WatchHome: View {
         let day = free ? nil : split?.days.first { $0.id == selection } ?? split.flatMap(model.queries.suggestedDay)
         NavigationStack {
             ScrollView {
-                VStack(spacing: 7) {
-                    if let day, let split {
-                        Text("Day \(day.index + 1) of \(split.days.count)").font(.footnote)
-                        Text(day.title).font(Forge.figure(36)).lineLimit(2).minimumScaleFactor(0.65)
-                        Sleeve(count: split.days.count, selected: day.index).frame(width: 105, height: 32)
+                VStack(spacing: WatchTheme.gap) {
+                    if let split {
+                        NavigationLink {
+                            WatchDayList(split: split) { day in
+                                selection = day?.id
+                                free = day == nil
+                            }
+                        } label: {
+                            if let day {
+                                WristDay(title: day.title, index: day.index, count: split.days.count)
+                            } else {
+                                Label("Choose day", systemImage: "calendar").frame(minHeight: WatchTheme.touch)
+                            }
+                        }.buttonStyle(.plain)
                     } else {
-                        Text("Free session").font(.title3.bold())
-                        if split == nil {
-                            Text("Set up your split on iPhone.").font(.footnote).foregroundStyle(.secondary)
-                        }
+                        Text("Free session").wristFigure(WatchTheme.day)
+                        Text("Set up your split on iPhone.").font(WatchTheme.note).foregroundStyle(WatchTheme.detail)
                     }
                     Button(day?.isRest == true ? "Mark rest day" : day == nil ? "Start free session" : "Start") {
                         if let day, day.isRest {
@@ -80,28 +110,26 @@ private struct WatchHome: View {
                                 busy = false
                             }
                         }
-                    }.buttonStyle(LiftButton())
-                    NavigationLink("Cardio") {
-                        List(CardioMode.allCases) { mode in
-                            Button {
-                                busy = true
-                                Task {
-                                    await model.cardio.start(mode: mode)
-                                    busy = false
+                    }.buttonStyle(WristButton()).wristPrimary()
+                    WatchCheckIn {
+                        NavigationLink {
+                            List(CardioMode.allCases) { mode in
+                                Button {
+                                    busy = true
+                                    Task {
+                                        await model.cardio.start(mode: mode)
+                                        busy = false
+                                    }
+                                } label: {
+                                    Label(mode.displayName, systemImage: mode.symbol).font(WatchTheme.reading)
+                                        .frame(minHeight: WatchTheme.touch)
                                 }
-                            } label: { Label(mode.displayName, systemImage: mode.symbol) }
-                        }.navigationTitle("Cardio")
-                    }.buttonStyle(LiftButton(secondary: true))
-                    if let split {
-                        NavigationLink("Choose day") {
-                            WatchDayList(split: split) { day in
-                                selection = day?.id
-                                free = day == nil
-                            }
-                        }
+                            }.navigationTitle("Cardio")
+                        } label: {
+                            Text("Cardio")
+                        }.buttonStyle(WristButton(role: .secondary))
                     }
-                    WatchCheckIn()
-                }.multilineTextAlignment(.center)
+                }.padding(.horizontal, WatchTheme.inset).multilineTextAlignment(.center)
             }
         }
         .onChange(of: sessions.first?.endedAt) { selection = nil; free = false }
@@ -115,9 +143,9 @@ private struct WatchDayList: View {
     var body: some View {
         List {
             ForEach(split.orderedDays) { day in
-                Button("\(day.index + 1). \(day.title)") { choose(day); dismiss() }
+                Button("\(day.index + 1). \(day.title)") { choose(day); dismiss() }.frame(minHeight: WatchTheme.touch)
             }
-            Button("Free session") { choose(nil); dismiss() }
+            Button("Free session") { choose(nil); dismiss() }.frame(minHeight: WatchTheme.touch)
         }.navigationTitle("Choose day")
     }
 }
@@ -128,21 +156,26 @@ private struct WatchPicker: View {
     @Environment(WatchAppModel.self) private var model
 
     var body: some View {
+        let exercises = model.queries.allExercises()
+        let groups = Dictionary(grouping: exercises, by: \.muscle)
         NavigationStack {
             List {
                 if search.isEmpty {
                     ForEach(strength.plannedExercises) { exercise in row(exercise) }
+                    if !strength.plannedExercises.isEmpty { WatchEnd() }
                     Section("By muscle") {
-                        ForEach(MuscleGroup.allCases) { muscle in
+                        ForEach(MuscleGroup.allCases.filter { groups[$0] != nil }) { muscle in
                             NavigationLink(muscle.displayName) {
-                                List(model.queries.allExercises().filter { $0.muscle == muscle }) { row($0) }
+                                List(groups[muscle] ?? []) { row($0) }
                                     .navigationTitle(muscle.displayName)
-                            }
+                            }.frame(minHeight: WatchTheme.touch)
                         }
                     }
-                    WatchEnd()
+                    if strength.plannedExercises.isEmpty { WatchEnd() }
                 } else {
-                    let matches = model.queries.allExercises().filter { $0.name.localizedCaseInsensitiveContains(search) }
+                    let matches = exercises.filter {
+                        $0.name.localizedStandardContains(search) || $0.muscle.displayName.localizedStandardContains(search)
+                    }
                     if matches.isEmpty { Text("Try another exercise name.") }
                     ForEach(matches) { row($0) }
                 }
@@ -154,12 +187,7 @@ private struct WatchPicker: View {
 
     private func row(_ exercise: ExerciseDefinition) -> some View {
         Button { strength.selectExercise(exercise) } label: {
-            HStack {
-                Text(exercise.name)
-                if strength.completedExerciseIDs.contains(exercise.id) {
-                    Image(systemName: "checkmark").foregroundStyle(Forge.powder).accessibilityLabel("Completed")
-                }
-            }.frame(minHeight: 44)
+            WristExercise(name: exercise.name, complete: strength.completedExerciseIDs.contains(exercise.id))
         }
     }
 }
@@ -171,6 +199,7 @@ struct WatchEnd: View {
 
     var body: some View {
         Button("End workout", role: .destructive) { confirm = true }
+            .buttonStyle(WristButton(role: .destructive))
             .disabled(ending)
             .confirmationDialog("End workout?", isPresented: $confirm, titleVisibility: .visible) {
                 Button("End workout", role: .destructive) {
@@ -181,10 +210,4 @@ struct WatchEnd: View {
                 Text(strength.phase == .lifting ? "The current set won’t be saved." : "Keep all saved sets.")
             }
     }
-}
-
-#Preview("Home") {
-    let model = WatchAppModel.shared
-    WatchRootView().environment(model).environment(model.strength).environment(model.cardio)
-        .modelContainer(model.container).frame(width: 205, height: 251)
 }

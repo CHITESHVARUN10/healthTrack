@@ -14,11 +14,13 @@ public struct AthleteProfile: Codable, Hashable, Sendable {
     public var weighInIntervalDays: Int
     /// Hour of the day (0–23) the weigh-in reminder appears.
     public var checkInHour: Int
+    /// Visual theme, shared by phone, watch and Live Activity.
+    public var theme: AppTheme
     public var updatedAt: Date
 
     public init(birthYear: Int? = nil, restingHeartRate: Double = 62, maxHeartRateOverride: Double? = nil,
                 unit: WeightUnit = .kg, defaultRestSeconds: Int = 90, weighInIntervalDays: Int = 7, checkInHour: Int = 8,
-                updatedAt: Date = .distantPast) {
+                theme: AppTheme = .forge, updatedAt: Date = .distantPast) {
         self.birthYear = birthYear
         self.restingHeartRate = restingHeartRate
         self.maxHeartRateOverride = maxHeartRateOverride
@@ -26,11 +28,12 @@ public struct AthleteProfile: Codable, Hashable, Sendable {
         self.defaultRestSeconds = defaultRestSeconds
         self.weighInIntervalDays = weighInIntervalDays
         self.checkInHour = checkInHour
+        self.theme = theme
         self.updatedAt = updatedAt
     }
 
     private enum CodingKeys: String, CodingKey {
-        case birthYear, restingHeartRate, maxHeartRateOverride, unit, defaultRestSeconds, weighInIntervalDays, checkInHour, updatedAt
+        case birthYear, restingHeartRate, maxHeartRateOverride, unit, defaultRestSeconds, weighInIntervalDays, checkInHour, theme, updatedAt
     }
 
     /// Tolerates profiles saved by older versions that lack newer fields.
@@ -44,6 +47,7 @@ public struct AthleteProfile: Codable, Hashable, Sendable {
         defaultRestSeconds = try c.decodeIfPresent(Int.self, forKey: .defaultRestSeconds) ?? d.defaultRestSeconds
         weighInIntervalDays = try c.decodeIfPresent(Int.self, forKey: .weighInIntervalDays) ?? d.weighInIntervalDays
         checkInHour = try c.decodeIfPresent(Int.self, forKey: .checkInHour) ?? d.checkInHour
+        theme = (try? c.decodeIfPresent(AppTheme.self, forKey: .theme)) ?? d.theme
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? d.updatedAt
     }
 

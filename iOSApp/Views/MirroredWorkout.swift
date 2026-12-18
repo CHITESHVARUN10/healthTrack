@@ -82,6 +82,7 @@ struct MirroredWorkout: View {
 }
 
 struct SetEditor: View {
+    @Environment(\.trainingTheme) private var theme
     let unit: WeightUnit
     let number: Int
     let grind: Double?
@@ -140,7 +141,7 @@ struct SetEditor: View {
                 Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.logSecondary)
                 TextField(title, text: value)
                     .multilineTextAlignment(.center).keyboardType(decimal ? .decimalPad : .numberPad)
-                    .font(Forge.figure(40)).minimumScaleFactor(0.65)
+                    .font(theme.figure(40)).minimumScaleFactor(0.65)
             }
             Button { adjust(1) } label: { Image(systemName: "plus").frame(width: 48, height: 48) }
                 .accessibilityLabel("Increase \(title)")

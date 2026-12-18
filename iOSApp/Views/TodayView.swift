@@ -3,6 +3,7 @@ import SwiftUI
 import WatchTrackKit
 
 struct TodayView: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(PhoneAppModel.self) private var model
     @Environment(LiveWorkoutMirror.self) private var live
     @Environment(PhoneCardioTracker.self) private var cardio
@@ -37,9 +38,22 @@ struct TodayView: View {
             } else {
                 LogPage {
                     if let day, let split {
-                        DayHeading(title: day.title, index: day.index, count: split.days.count)
-                        CyclePicker(split: split, day: day, selection: $selected)
-                            .padding(.top, type.isAccessibilitySize ? 0 : -12)
+                        if theme.id == .forge {
+                            DayHeading(title: day.title, index: day.index, count: split.days.count)
+                            CyclePicker(split: split, day: day, selection: $selected)
+                                .padding(.top, type.isAccessibilitySize ? 0 : -12)
+                        } else {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Menu {
+                                    ForEach(split.orderedDays) { item in
+                                        Button("Day \(item.index + 1)  \(item.title)") { selected = item.id }
+                                    }
+                                } label: {
+                                    DayHeading(title: day.title, index: day.index, count: split.days.count)
+                                }.buttonStyle(.plain).accessibilityHint("Choose another day")
+                                TrainingWeek(sessions: sessions, split: split, today: suggested ?? day, selected: $selected)
+                            }
+                        }
                     } else {
                         Text(split == nil ? "Free session" : "Split complete")
                             .font(.largeTitle.weight(.heavy).width(.condensed))
@@ -71,6 +85,10 @@ struct TodayView: View {
                         }
                     }
                     if day?.isRest == true { cardioButton }
+                    if theme.id != .forge, let day, !day.isRest,
+                       let id = day.exerciseIDs.first, let exercise = model.queries.exercise(id: id) {
+                        TrainingHighlight(exercise: exercise, sessions: sessions)
+                    }
                     CheckInPrompt()
                     if let day, !day.isRest, !day.exerciseIDs.isEmpty {
                         plan(day)
@@ -131,7 +149,7 @@ struct TodayView: View {
                             Spacer()
                             if let best {
                                 Text("\(Forge.number(best.unit.convert(best.weight, to: model.profile.unit))) \(model.profile.unit.rawValue) × \(best.reps)")
-                                    .font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Forge.accent(mode))
+                                    .font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(theme.accent(mode))
                                     .fixedSize()
                             }
                         }.frame(minHeight: 46).contentShape(Rectangle())
@@ -256,6 +274,7 @@ struct ManualWorkout: View {
 }
 
 private struct CyclePicker: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(\.colorScheme) private var mode
     let split: TrainingSplit
     let day: SplitDay
@@ -272,10 +291,10 @@ private struct CyclePicker: View {
                                 Text("Day \(item.index + 1)").font(.caption.weight(.semibold))
                                 Text(item.title).font(.subheadline.weight(active ? .bold : .medium))
                                     .lineLimit(2).fixedSize(horizontal: true, vertical: true)
-                                Capsule().fill(active ? Forge.accent(mode) : .clear).frame(height: 4)
+                                Capsule().fill(active ? theme.accent(mode) : .clear).frame(height: 4)
                             }
                             .frame(minWidth: 74, minHeight: 52, alignment: .leading)
-                            .foregroundStyle(active ? Forge.accent(mode) : Forge.ink(mode).opacity(0.76))
+                            .foregroundStyle(active ? theme.accent(mode) : theme.ink(mode).opacity(0.76))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).id(item.id)

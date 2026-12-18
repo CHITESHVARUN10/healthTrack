@@ -28,6 +28,14 @@
 	<string>WatchTrack uses GPS to measure distance and pace on walks, runs and sprints.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>WatchTrack reads wrist motion to count reps and notice when a set ends.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>BigShouldersDisplay.ttf</string>
+		<string>Unbounded.ttf</string>
+		<string>BricolageGrotesque.ttf</string>
+		<string>Doto.ttf</string>
+		<string>BarlowSemiCondensed.ttf</string>
+	</array>
 	<key>WKApplication</key>
 	<true/>
 	<key>WKBackgroundModes</key>

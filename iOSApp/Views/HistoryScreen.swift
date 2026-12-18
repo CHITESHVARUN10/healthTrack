@@ -15,6 +15,7 @@ private enum Visit: Identifiable {
 }
 
 struct HistoryScreen: View {
+    @Environment(\.trainingTheme) private var theme
     @Query(filter: #Predicate<WorkoutSession> { $0.endedAt != nil }) private var sessions: [WorkoutSession]
     @Query(filter: #Predicate<CardioSession> { $0.endedAt != nil }) private var cardio: [CardioSession]
     @State private var selected: WorkoutSession?
@@ -89,7 +90,7 @@ struct HistoryScreen: View {
                 Text(date.formatted(date: .abbreviated, time: .shortened)).font(.footnote).foregroundStyle(.logSecondary)
             }
             Spacer()
-            Text(detail).font(Forge.figure(25))
+            Text(detail).font(theme.figure(25))
             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.logSecondary)
         }.contentShape(Rectangle())
     }
@@ -125,6 +126,7 @@ struct SessionDetail: View {
 }
 
 private struct SetDetail: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(PhoneAppModel.self) private var model
     @Environment(\.colorScheme) private var mode
     let set: SetLog
@@ -141,7 +143,7 @@ private struct SetDetail: View {
                 DisclosureGroup(isExpanded: $expanded) {
                     signals(metrics)
                 } label: { line }
-                .tint(Forge.accent(mode))
+                .tint(theme.accent(mode))
             } else { line }
             if let effort = set.feltEffort { Text("Felt like \(effort)/10").font(.footnote).foregroundStyle(.logSecondary) }
         }
@@ -150,7 +152,7 @@ private struct SetDetail: View {
     private var line: some View {
         AdaptiveRow {
             Text("Set \(set.order + 1)").font(.subheadline).foregroundStyle(.logSecondary)
-            Text("\(Forge.number(set.weight)) \(set.unit.rawValue) × \(set.reps)").font(Forge.figure(27))
+            Text("\(Forge.number(set.weight)) \(set.unit.rawValue) × \(set.reps)").font(theme.figure(27))
             Spacer(minLength: 0)
             if let grind = set.metrics?.grind { Text("Grind \(Int(grind))").font(.subheadline.bold()) }
         }.frame(minHeight: 44).contentShape(Rectangle())
@@ -210,12 +212,13 @@ private struct SetDetail: View {
 }
 
 struct CardioDetail: View {
+    @Environment(\.trainingTheme) private var theme
     let record: CardioSession
     var body: some View {
         LogPage {
             FreshRecords(subjectID: "cardio-\(record.mode.rawValue)")
             Text(record.startedAt.formatted(date: .long, time: .shortened)).foregroundStyle(.logSecondary)
-            Text("\(Forge.number(record.effectiveDistanceMeters / 1000)) km").font(Forge.figure(56))
+            Text("\(Forge.number(record.effectiveDistanceMeters / 1000)) km").font(theme.figure(56))
             if record.reportedDistanceMeters != nil {
                 Label("Corrected from the treadmill console", systemImage: "figure.run.treadmill")
                     .font(.headline)

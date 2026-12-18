@@ -2,7 +2,8 @@ import SwiftData
 import SwiftUI
 import WatchTrackKit
 
-struct WatchCheckIn: View {
+struct WatchCheckIn<Cardio: View>: View {
+    @ViewBuilder let cardio: () -> Cardio
     @Environment(WatchAppModel.self) private var model
     @Environment(\.scenePhase) private var phase
     @Environment(\.isLuminanceReduced) private var dim
@@ -15,15 +16,7 @@ struct WatchCheckIn: View {
         let unit = model.profile.unit
         let due = CheckInSchedule(lastWeighIn: last?.date, hasHeight: true,
                                   intervalDays: model.profile.weighInIntervalDays).isWeightDue()
-        VStack(spacing: 8) {
-            if !dim {
-                Button(due ? "Weigh-in due" : "Weigh in", systemImage: "scalemass") { editing = true }
-                    .buttonStyle(LiftButton(secondary: !due))
-                if let steps, steps > 0 {
-                    Label("\(Int(steps)) steps", systemImage: "figure.walk").font(.footnote)
-                }
-            }
-        }
+        WristHomeTools(due: due, steps: steps, weigh: { editing = true }, cardio: cardio)
         .sheet(isPresented: $editing) {
             CrownEntry(title: "Weigh in", suffix: unit.rawValue,
                        initial: last?.weightKg.map { WeightUnit.kg.convert($0, to: unit) } ?? (unit == .kg ? 70 : 155),
@@ -43,8 +36,6 @@ struct WatchCheckIn: View {
 
 struct CrownEntry: View {
     @Environment(\.dismiss) private var dismiss
-    @FocusState private var focus: Bool
-    @Environment(\.isLuminanceReduced) private var dim
     let title: String
     let suffix: String
     let step: Double
@@ -63,64 +54,15 @@ struct CrownEntry: View {
     }
 
     var body: some View {
-        VStack(spacing: 6) {
-            Text(title).font(.headline).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
-            Text("\(Forge.number(value)) \(suffix)")
-                .font(Forge.figure(46)).lineLimit(1).minimumScaleFactor(0.5)
-                .foregroundStyle(dim ? Forge.chalk : Forge.powder)
-                .focusable().focused($focus)
-                .digitalCrownRotation($value, from: 0, through: maximum, by: step, sensitivity: .high,
-                                      isContinuous: false, isHapticFeedbackEnabled: true)
-                .accessibilityAdjustableAction { direction in
-                    value = min(maximum, max(0, value + (direction == .increment ? step : -step)))
-                }
-            if !dim { Text("Turn the Crown").font(.footnote).foregroundStyle(.secondary) }
+        VStack(spacing: WatchTheme.space) {
+            Text(title).font(WatchTheme.title).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(WatchTheme.scale)
+            WristDial(value: $value, unit: suffix, step: step, maximum: maximum)
+            Text("Turn the Crown").font(WatchTheme.note).foregroundStyle(WatchTheme.detail)
             Button("Save") {
                 save((value / step).rounded() * step)
                 Haptics.saved()
                 dismiss()
-            }.buttonStyle(LiftButton()).disabled((value / step).rounded() <= 0)
-        }.onAppear { focus = true }
+            }.buttonStyle(WristButton()).wristPrimary().disabled((value / step).rounded() <= 0)
+        }.padding(.horizontal, WatchTheme.inset)
     }
-}
-
-struct WatchRecords: View {
-    @Environment(\.isLuminanceReduced) private var dim
-    let records: [PersonalRecord]
-    var compact = false
-    var body: some View {
-        if !records.isEmpty && !dim {
-            VStack(spacing: 4) {
-                Label(records.count == 1 ? "New best" : "\(records.count) new bests", systemImage: "trophy.fill")
-                    .font(.headline).foregroundStyle(Forge.saffron)
-                if !compact {
-                    ForEach(records) { record in
-                        Text(record.kind.displayName).font(.footnote.bold())
-                        Text(record.subjectName).font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
-    }
-}
-
-#Preview("Treadmill correction") {
-    CrownEntry(title: "Treadmill distance", suffix: "km", initial: 4.75, step: 0.01, maximum: 250) { _ in }
-        .frame(width: 205, height: 251)
-}
-
-#Preview("Weigh in") {
-    CrownEntry(title: "Weigh in", suffix: "kg", initial: 79.6, step: 0.1, maximum: 650) { _ in }
-        .frame(width: 205, height: 251)
-}
-
-#Preview("New best during rest") {
-    let record = PersonalRecord(kind: .heaviestWeight, subjectID: "barbell-curl", subjectName: "Barbell curl",
-                                value: 32.5, achievedAt: .now, previousValue: 30)
-    VStack {
-        Text("Barbell curl").font(.headline)
-        WatchRecords(records: [record], compact: true)
-        RestClock(end: .now.addingTimeInterval(85))
-        Button("Skip rest") {}.buttonStyle(LiftButton())
-    }.frame(width: 185).frame(width: 205, height: 251)
 }

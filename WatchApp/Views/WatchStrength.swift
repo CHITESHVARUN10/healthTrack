@@ -1,93 +1,122 @@
 import SwiftUI
 import WatchTrackKit
 
+/// Keep paging and the focusable Crown dial mutually exclusive.
+struct WorkoutPages<Controls: View, Metrics: View, Details: View>: View {
+    @ViewBuilder let controls: () -> Controls
+    @ViewBuilder let metrics: () -> Metrics
+    @ViewBuilder let details: () -> Details
+    @Environment(\.isLuminanceReduced) private var dim
+    @State private var page = 1
+
+    var body: some View {
+        if dim {
+            metrics().padding(.horizontal, WatchTheme.section)
+        } else {
+            TabView(selection: $page) {
+                controls().padding(.horizontal, WatchTheme.section).tag(0)
+                metrics().padding(.horizontal, WatchTheme.section)
+                    .padding(.top, WatchTheme.status)
+                    .padding(.bottom, WatchTheme.space)
+                    .ignoresSafeArea(.container, edges: .vertical)
+                    .tag(1)
+                    .accessibilityHint("Turn the Crown up for controls or down for details.")
+                details().padding(.horizontal, WatchTheme.section).tag(2)
+            }.tabViewStyle(.verticalPage)
+        }
+    }
+}
+
 struct WatchSet: View {
     @Environment(StrengthWorkoutController.self) private var strength
     @Environment(WatchAppModel.self) private var model
     @State private var closing = false
-    @Environment(\.isLuminanceReduced) private var dim
+    @State private var previous: [String] = []
+    @State private var peak: Double?
+    @State private var profile = AthleteProfile.load()
+
+    private var exercise: String { strength.currentExercise?.name ?? strength.dayTitle }
+    private var records: [PersonalRecord] {
+        strength.newRecords.filter { $0.subjectID == strength.currentExercise?.id }
+    }
+    private var logged: [String] {
+        strength.loggedSets.map { "\(Forge.number($0.weight)) \(strength.unit.rawValue) × \($0.reps)" }
+    }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 6) {
-                Text(strength.currentExercise?.name ?? strength.dayTitle)
-                    .font(.headline).lineLimit(2).minimumScaleFactor(0.75)
-                HStack {
-                    Text("Set \(strength.setNumber)")
-                    Spacer()
-                    HeartReading(bpm: strength.heartRate)
-                }.font(.subheadline.bold())
-                if strength.phase == .resting, let rest = strength.restEndsAt {
-                    WatchRecords(records: strength.newRecords, compact: true)
-                    RestClock(end: rest)
-                    if !dim {
-                        Button("Skip rest") { strength.skipRest() }.buttonStyle(LiftButton())
-                        if strength.canCountReps { Text("Lift to start the next set.").font(.footnote) }
-                        Button("Start set") { strength.startSet() }
-                    }
-                } else if strength.phase == .lifting {
-                    if strength.canCountReps {
-                        RepReadout(count: strength.liveReps.count)
-                    } else {
-                        Text("Enter reps after the set.").font(.headline).padding(.vertical)
-                    }
-                    Button("End set") {
-                        closing = true
-                        Task { await strength.endSet() }
-                    }.buttonStyle(LiftButton()).disabled(closing)
+        WorkoutPages {
+            VStack(spacing: WatchTheme.space) {
+                Text(exercise).wristLine(WatchTheme.title)
+                if strength.phase == .lifting {
+                    Button("End set", action: endSet).buttonStyle(WristButton()).disabled(closing)
                 } else {
-                    if !strength.loggedSets.isEmpty {
-                        WatchRecords(records: strength.newRecords.filter { $0.subjectID == strength.currentExercise?.id }, compact: true)
+                    if strength.phase == .resting {
+                        Button("Start set") { strength.startSet() }.buttonStyle(WristButton())
                     }
-                    Text(strength.canCountReps ? "Lift to start" : "Manual reps")
-                        .font(.title3.bold()).foregroundStyle(Forge.powder).padding(.vertical, 6)
-                    Button("Start set") { strength.startSet() }.buttonStyle(LiftButton())
-                }
-                if strength.phase != .lifting {
                     Button("Finish exercise") { strength.finishExercise() }
-                }
-                if strength.currentExercise?.unilateral == true {
-                    Text("Only the watch arm is counted.").font(.footnote)
-                }
-                if !strength.loggedSets.isEmpty {
-                    Text("This workout").font(.headline)
-                    ForEach(strength.loggedSets.indices, id: \.self) { i in
-                        let set = strength.loggedSets[i]
-                        setRow(i + 1, set.weight, set.reps)
-                    }
-                }
-                if let exercise = strength.currentExercise {
-                    let previous = model.queries.previousSets(exerciseID: exercise.id, excluding: strength.snapshot?.sessionID)
-                    if !previous.isEmpty {
-                        Text("Last workout").font(.headline)
-                        ForEach(previous) { set in
-                            setRow(set.order + 1, set.unit.convert(set.weight, to: strength.unit), set.reps)
-                        }
-                    }
+                        .buttonStyle(WristButton(role: .secondary))
                 }
                 WatchEnd()
-            }.multilineTextAlignment(.center)
+            }
+        } metrics: {
+            if strength.phase == .resting, let end = strength.restEndsAt {
+                TimelineView(.periodic(from: .now, by: 1)) { tick in
+                    WristRest(remaining: end.timeIntervalSince(tick.date),
+                              pulse: WristPulse(bpm: strength.heartRate, profile: profile, peak: peak),
+                              next: strength.setNumber, tracking: strength.canCountReps,
+                              records: records.count, skip: strength.skipRest)
+                }
+            } else {
+                let lifting = strength.phase == .lifting
+                WristSet(exercise: exercise, number: strength.setNumber,
+                         pulse: WristPulse(bpm: strength.heartRate, profile: profile),
+                         tracking: strength.canCountReps, lifting: lifting,
+                         durations: strength.liveReps.map(\.duration), previous: logged.last ?? previous.first,
+                         unilateral: strength.currentExercise?.unilateral == true, records: records.count,
+                         action: lifting ? endSet : strength.startSet)
+                    .disabled(closing)
+            }
+        } details: {
+            ScrollView {
+                VStack(spacing: WatchTheme.space) {
+                    Text(exercise).font(WatchTheme.title)
+                    if strength.currentExercise?.unilateral == true && strength.canCountReps {
+                        Text("Only the watch arm is counted.").font(WatchTheme.note)
+                    }
+                    WatchRecords(records: records, unit: strength.unit)
+                    WristHistory(current: logged, previous: previous)
+                }
+            }
+        }
+        .onChange(of: strength.heartRate, initial: true) {
+            if strength.phase == .resting, let bpm = strength.heartRate { peak = max(peak ?? bpm, bpm) }
+        }
+        .task(id: strength.currentExercise?.id) {
+            guard let id = strength.currentExercise?.id else { return }
+            previous = model.queries.previousSets(exerciseID: id, excluding: strength.snapshot?.sessionID).map {
+                let weight = $0.unit.convert($0.weight, to: strength.unit)
+                return "\(Forge.number(weight)) \(strength.unit.rawValue) × \($0.reps)"
+            }
         }
     }
 
-    private func setRow(_ number: Int, _ weight: Double, _ reps: Int) -> some View {
-        HStack {
-            Text("Set \(number)").foregroundStyle(.secondary)
-            Spacer()
-            Text("\(Forge.number(weight)) \(strength.unit.rawValue) × \(reps)")
-        }.font(.footnote)
+    private func endSet() {
+        guard !closing, strength.phase == .lifting else { return }
+        closing = true
+        Task { await strength.endSet() }
     }
 }
 
 struct WatchLog: View {
     @Environment(StrengthWorkoutController.self) private var strength
+    @Environment(WatchAppModel.self) private var model
     let pending: PendingSet
     @State private var weight: Double
     @State private var reps: Int
     @State private var effort: Int?
     @State private var options = false
     @State private var discard = false
-    @FocusState private var focused: Bool
+    @State private var bests = RecordRules.StrengthBests()
 
     init(pending: PendingSet) {
         self.pending = pending
@@ -96,67 +125,26 @@ struct WatchLog: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 5) {
-                Button { options = true } label: {
-                    HStack(spacing: 5) {
-                        Text("Set \(strength.setNumber)")
-                        Spacer()
-                        if let grind = pending.grind { Text("Grind \(Int(grind))") }
-                        Image(systemName: "ellipsis.circle").foregroundStyle(Forge.powder)
-                    }.font(.footnote.bold()).frame(minHeight: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityHint("Rate effort or discard set")
-                HStack(spacing: 5) {
-                    Text("\(Forge.number(weight)) \(strength.unit.rawValue)")
-                        .font(Forge.figure(40)).minimumScaleFactor(0.55).lineLimit(1)
-                    Image(systemName: "digitalcrown.arrow.clockwise").font(.footnote)
-                }
-                .foregroundStyle(Forge.powder)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .contentShape(Rectangle())
-                .focusable()
-                .focused($focused)
-                .digitalCrownRotation($weight, from: 0, through: max(weight, 1500), by: strength.unit.step,
-                                      sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true)
-                .onTapGesture { focused = true }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Weight, \(Forge.number(weight)) \(strength.unit.rawValue)")
-                .accessibilityAdjustableAction { direction in
-                    weight = max(0, weight + (direction == .increment ? 1 : -1) * strength.unit.step)
-                }
-                HStack(spacing: 4) {
-                    Button { reps -= 1 } label: { Image(systemName: "minus").frame(width: 44, height: 44) }
-                        .disabled(reps == 0).accessibilityLabel("Remove rep")
-                    Text("\(reps) reps").font(.headline).minimumScaleFactor(0.65).lineLimit(1)
-                        .frame(maxWidth: .infinity)
-                    Button { reps += 1 } label: { Image(systemName: "plus").frame(width: 44, height: 44) }
-                        .accessibilityLabel("Add rep")
-                }.buttonStyle(.plain)
-                Button("Save set") {
-                    guard strength.pending?.setID == pending.setID else { return }
-                    strength.logPendingSet(weight: weight, reps: reps, feltEffort: effort)
-                }.buttonStyle(LiftButton()).disabled(reps == 0)
-                if let effort { Text("Effort \(effort)/10").font(.footnote) }
-                WatchRecords(records: strength.newRecords, compact: true)
-            }
+        WristLog(number: strength.setNumber, unit: strength.unit, weight: $weight, reps: $reps,
+                 effort: effort, grind: pending.grind, bests: bests, editing: options,
+                 options: { options = true }) {
+            guard strength.pending?.setID == pending.setID, reps > 0, !options else { return }
+            strength.logPendingSet(weight: weight, reps: reps, feltEffort: effort)
         }
-        .onAppear { focused = true }
-        .sheet(isPresented: $options, onDismiss: { focused = true }) {
-            List {
-                Button("Discard set", role: .destructive) { discard = true }
-                    .confirmationDialog("Discard this set?", isPresented: $discard, titleVisibility: .visible) {
-                        Button("Discard set", role: .destructive) {
-                            if strength.pending?.setID == pending.setID { strength.discardPendingSet() }
-                        }
-                    }
-                Section("How hard was it?") {
-                    Button("Skip rating") { effort = nil; options = false }
-                    ForEach(1...10, id: \.self) { n in
-                        Button(n == 1 ? "1  Easy" : n == 10 ? "10  All out" : "\(n)") {
-                            effort = n
-                            options = false
-                        }
-                    }
+        .padding(.horizontal, WatchTheme.inset)
+        .sensoryFeedback(.selection, trigger: reps)
+        .task(id: pending.setID) {
+            guard let id = strength.currentExercise?.id else { return }
+            bests = RecordKeeper(context: model.container.mainContext).bests(exerciseID: id)
+        }
+        .sheet(isPresented: $options) {
+            ScrollView {
+                WristEffort(effort: effort, choose: { effort = $0; options = false }, discard: { discard = true })
+                    .padding(.horizontal, WatchTheme.inset)
+            }
+            .confirmationDialog("Discard this set?", isPresented: $discard, titleVisibility: .visible) {
+                Button("Discard set", role: .destructive) {
+                    if strength.pending?.setID == pending.setID { strength.discardPendingSet() }
                 }
             }
         }
@@ -169,46 +157,16 @@ struct StrengthSummary: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 8) {
-                Text(summary.title).font(.headline)
-                Text("\(summary.sets) sets").font(Forge.figure(42))
-                Text("\(summary.exercises) exercises")
-                Text(Forge.time(summary.duration)).monospacedDigit()
-                WatchRecords(records: strength.workoutRecords)
-                Text("\(Forge.number(summary.volume)) \(strength.unit.rawValue) lifted")
-                if let grind = summary.averageGrind { Text("Avg grind \(Int(grind.rounded()))") }
-                if let bpm = summary.averageHeartRate { HeartReading(bpm: bpm) }
-                if let energy = summary.activeEnergy { Text("\(Int(energy)) kcal") }
-                Button("Done") { strength.dismissSummary() }.buttonStyle(LiftButton())
-            }
+            VStack(spacing: WatchTheme.space) {
+                WristFinish(title: summary.title, result: summary.sets == 1 ? "1 set" : "\(summary.sets) sets",
+                            duration: summary.duration)
+                WatchRecords(records: strength.workoutRecords, unit: strength.unit)
+                WristRow(name: "Exercises", value: "\(summary.exercises)")
+                WristRow(name: "Lifted", value: "\(Forge.number(summary.volume)) \(strength.unit.rawValue)")
+                if let grind = summary.averageGrind { WristRow(name: "Avg grind", value: "\(Int(grind.rounded()))") }
+                WristVitals(heart: summary.averageHeartRate, energy: summary.activeEnergy)
+                Button("Done", action: strength.dismissSummary).buttonStyle(WristButton()).wristPrimary()
+            }.padding(.horizontal, WatchTheme.inset)
         }
     }
-}
-
-#Preview("Rep landed") {
-    VStack(spacing: 4) {
-        Text("Barbell curl").font(.headline)
-        HStack { Text("Set 2"); Spacer(); HeartReading(bpm: 138) }
-        RepReadout(count: 8)
-        Button("End set") {}.buttonStyle(LiftButton())
-    }.frame(maxWidth: 185).frame(width: 205, height: 251)
-}
-
-#Preview("Log set") {
-    WatchLog(pending: PendingSet(setID: UUID(), detectedReps: 10, suggestedWeight: 27.5,
-                                 durationSeconds: 29, grind: 45))
-        .environment(WatchAppModel.shared.strength).frame(width: 205, height: 251)
-}
-
-#Preview("Rest, always on") {
-    RestClock(end: .now.addingTimeInterval(90))
-        .environment(\.isLuminanceReduced, true)
-        .frame(width: 205, height: 251)
-}
-
-#Preview("Strength summary") {
-    let session = WorkoutSession(startedAt: .now.addingTimeInterval(-2700), endedAt: .now,
-                                 dayTitle: "Arms", source: .watch)
-    StrengthSummary(summary: WorkoutSummary(session: session))
-        .environment(WatchAppModel.shared.strength).frame(width: 205, height: 251)
 }

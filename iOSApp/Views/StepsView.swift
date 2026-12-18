@@ -4,6 +4,7 @@ import SwiftUI
 import WatchTrackKit
 
 struct StepsView: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(\.colorScheme) private var mode
     @Environment(\.scenePhase) private var phase
     @State private var days = 7
@@ -52,11 +53,11 @@ struct StepsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(Calendar.current.isDateInToday(current.date) ? "Today" : current.date.formatted(date: .long, time: .omitted))
                         .font(.headline)
-                    Text("\(Int(current.value.rounded())) steps").font(Forge.figure(52))
+                    Text("\(Int(current.value.rounded())) steps").font(theme.figure(52))
                 }.accessibilityElement(children: .combine)
                 Chart(data) { point in
                     BarMark(x: .value("Day", point.date, unit: .day), y: .value("Steps", point.value))
-                        .foregroundStyle(point.date == current.date ? Forge.saffron : Forge.accent(mode))
+                        .foregroundStyle(point.date == current.date ? theme.plate : theme.accent(mode))
                         .cornerRadius(3)
                 }
                 .chartXAxis {
