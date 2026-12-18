@@ -18,7 +18,7 @@ enum MotionEvent: Sendable {
     case setEnded(lastRepEnd: Date)
 }
 
-/// Streams 50 Hz device motion into a `RepDetector` off the main thread and reports reps back on main.
+/// Streams 100 Hz device motion into a `RepDetector` off the main thread and reports reps back on main.
 ///
 /// Motion keeps flowing with the wrist down because the strength workout session keeps the app running.
 nonisolated final class MotionTracker: @unchecked Sendable {
@@ -35,8 +35,6 @@ nonisolated final class MotionTracker: @unchecked Sendable {
     // Touched only on `serial`.
     private var detector = RepDetector()
     private var paused = false
-    /// Converts CoreMotion's seconds-since-boot timestamps to Dates.
-    private let bootDate = Date(timeIntervalSinceNow: -ProcessInfo.processInfo.systemUptime)
 
     /// Called on the main actor.
     var onEvent: (@MainActor @Sendable (MotionEvent) -> Void)?
@@ -50,7 +48,8 @@ nonisolated final class MotionTracker: @unchecked Sendable {
             self.paused = false
         }
         guard manager.isDeviceMotionAvailable, !manager.isDeviceMotionActive else { return }
-        manager.deviceMotionUpdateInterval = 1 / 50
+        // 100 Hz is CMMotionManager's ceiling; the detector uses real timestamps so the rate only adds detail.
+        manager.deviceMotionUpdateInterval = 1 / 100
         manager.startDeviceMotionUpdates(to: queue) { [weak self] motion, _ in
             guard let self, let motion else { return }
             self.handle(motion)
@@ -89,7 +88,7 @@ nonisolated final class MotionTracker: @unchecked Sendable {
             let mapped: MotionEvent
             switch event {
             case .rep(let rep): mapped = .rep(timed(rep))
-            case .setEnded(let end): mapped = .setEnded(lastRepEnd: bootDate.addingTimeInterval(end))
+            case .setEnded(let end): mapped = .setEnded(lastRepEnd: Self.date(end))
             }
             if let onEvent {
                 Task { @MainActor in onEvent(mapped) }
@@ -98,7 +97,13 @@ nonisolated final class MotionTracker: @unchecked Sendable {
     }
 
     private func timed(_ rep: DetectedRep) -> TimedRep {
-        TimedRep(index: rep.index, start: bootDate.addingTimeInterval(rep.start), end: bootDate.addingTimeInterval(rep.end),
+        TimedRep(index: rep.index, start: Self.date(rep.start), end: Self.date(rep.end),
                  amplitude: rep.amplitude, tremor: rep.tremor)
+    }
+
+    /// CoreMotion timestamps are seconds of uptime, which stops counting while the watch sleeps. Converting with
+    /// a boot date fixed at launch drifts by every sleep since, so the offset is taken fresh each time.
+    private static func date(_ uptime: TimeInterval) -> Date {
+        Date(timeIntervalSinceNow: uptime - ProcessInfo.processInfo.systemUptime)
     }
 }

@@ -8,6 +8,9 @@ import WatchTrackKit
 final class PhoneCardioTracker: NSObject, CLLocationManagerDelegate {
     private let location = CLLocationManager()
     private var last: CLLocation?
+    /// Distance is added up between smoothed positions, so GPS jitter isn't counted as movement.
+    private var smoother = LocationSmoother()
+    private var lastSmoothed: CLLocation?
     private var pausedAt: Date?
     private var pauseDuration: TimeInterval = 0
     private var sprint: (offset: Double, distance: Double, peak: Double)?
@@ -34,6 +37,8 @@ final class PhoneCardioTracker: NSObject, CLLocationManagerDelegate {
         pausedAt = nil
         pauseDuration = 0
         last = nil
+        lastSmoothed = nil
+        smoother.reset()
         speed = 0
         distance = 0
         fast = 0
@@ -79,6 +84,8 @@ final class PhoneCardioTracker: NSObject, CLLocationManagerDelegate {
             closeSprint(at: .now)
             location.stopUpdatingLocation()
             last = nil
+            lastSmoothed = nil
+            smoother.reset()
             speed = 0
             fast = 0
         }
@@ -138,18 +145,26 @@ final class PhoneCardioTracker: NSObject, CLLocationManagerDelegate {
                          horizontalAccuracy: reading.horizontalAccuracy, at: reading.timestamp) == true {
             route = recorder?.points ?? route
         }
-        defer { last = reading }
-        guard let last else { return }
-        let dt = reading.timestamp.timeIntervalSince(last.timestamp)
-        let meters = reading.distance(from: last)
-        speed = reading.speed >= 0 ? reading.speed : meters / dt
+        let smooth = smoother.add(lat: reading.coordinate.latitude, lon: reading.coordinate.longitude,
+                                  accuracy: reading.horizontalAccuracy, time: reading.timestamp.timeIntervalSinceReferenceDate)
+        let point = CLLocation(coordinate: CLLocationCoordinate2D(latitude: smooth.lat, longitude: smooth.lon),
+                               altitude: reading.altitude, horizontalAccuracy: reading.horizontalAccuracy,
+                               verticalAccuracy: reading.verticalAccuracy, timestamp: reading.timestamp)
+        defer { last = reading; lastSmoothed = point }
+        guard let previous = lastSmoothed else { return }
+        let dt = reading.timestamp.timeIntervalSince(previous.timestamp)
+        guard dt > 0 else { return }
+        let meters = point.distance(from: previous)
+        // Doppler speed is read straight from the signal; trust it when the receiver says it's within ~1 m/s.
+        let doppler = reading.speed >= 0 && reading.speedAccuracy >= 0 && reading.speedAccuracy <= 1
+        speed = doppler ? reading.speed : meters / dt
         if speed > 0.45, meters / dt < 14 { distance += meters }
         guard mode.detectsSprints else { return }
         if let open = sprint {
             sprint?.peak = max(open.peak, speed)
-            if speed < 3.6 { closeSprint(at: reading.timestamp) }
+            if speed < mode.sprintThreshold * 0.8 { closeSprint(at: reading.timestamp) }
         } else {
-            fast = speed >= 4.5 ? fast + 1 : 0
+            fast = speed >= mode.sprintThreshold ? fast + 1 : 0
             if fast >= 2 { sprint = (elapsed(at: reading.timestamp), distance, speed) }
         }
     }

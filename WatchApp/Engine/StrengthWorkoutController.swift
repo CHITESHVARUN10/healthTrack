@@ -153,7 +153,9 @@ final class StrengthWorkoutController: NSObject {
     }
 
     func logPendingSet(weight: Double, reps: Int, feltEffort: Int?) {
-        guard let pending, let times = pendingTimes, let entry, let session else { return }
+        guard let pending, var times = pendingTimes, let entry, let session else { return }
+        // How hard it felt counts for half the grind score, so fold it in before saving.
+        times.metrics.grind = Effort.grind(metrics: times.metrics, profile: profile, feltEffort: feltEffort)
         let set = writer.addSet(to: entry, id: pending.setID, startedAt: times.start, endedAt: times.end, reps: reps,
                                 detectedReps: canCountReps ? times.reps.count : nil, weight: weight, unit: unit,
                                 feltEffort: feltEffort, endReason: times.reason, metrics: times.metrics)
@@ -322,8 +324,10 @@ final class StrengthWorkoutController: NSObject {
         let suggested = LoadAdvisor.suggestedWeight(currentSets: current, previousSets: previous, unit: unit) ?? 0
 
         let id = UUID()
-        // Untracked movements start the reps field from the last set instead of zero.
-        let repGuess = canCountReps ? reps.count : (loggedSets.last?.reps ?? 10)
+        // Untracked movements start the reps field from the last set instead of zero. Tracked ones add the
+        // correction this lifter keeps making for this exercise (e.g. the watch always misses the last rep).
+        let learned = canCountReps ? RepCalibration.offset(queries.repCorrections(exerciseID: currentExercise.id)) : 0
+        let repGuess = canCountReps ? max(reps.count + (reps.isEmpty ? 0 : learned), 0) : (loggedSets.last?.reps ?? 10)
         pending = PendingSet(setID: id, detectedReps: repGuess, suggestedWeight: suggested,
                              durationSeconds: end.timeIntervalSince(start), grind: metrics.grind)
         pendingTimes = (start, end, reason, metrics, reps)
@@ -371,7 +375,7 @@ final class StrengthWorkoutController: NSObject {
             if let peak, let later = self.heartRate(at: end.addingTimeInterval(60)), self.heartSamples.last.map({ $0.date >= end.addingTimeInterval(50) }) == true {
                 metrics.heartRateRecovery60 = max(peak - later, 0)
             }
-            metrics.grind = Effort.grind(metrics: metrics, profile: self.profile)
+            metrics.grind = Effort.grind(metrics: metrics, profile: self.profile, feltEffort: set.feltEffort)
             set.metrics = metrics
             SyncEngine.shared.send(self.writer.commit(session))
         }

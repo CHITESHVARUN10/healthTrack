@@ -45,6 +45,15 @@ struct CardioSummary: View {
     let record: CardioSession
     @State private var correcting = false
     @Query private var records: [PersonalRecord]
+    @Environment(\.modelContext) private var context
+
+    /// Starts the console-distance entry near the likely answer: the watch's distance scaled by how far off it
+    /// has been on this machine before (learned from earlier corrections).
+    private var startingDistance: Double {
+        if let reported = record.reportedDistanceMeters { return reported }
+        let factor = TrainingQueries(context: context).treadmillFactor(for: record.mode) ?? 1
+        return record.distanceMeters * factor
+    }
 
     private var beaten: [PersonalRecord] {
         if record.reportedDistanceMeters == nil { return cardio.newRecords }
@@ -62,8 +71,7 @@ struct CardioSummary: View {
             IntervalList(intervals: record.intervals)
         }
         .sheet(isPresented: $correcting) {
-            DistanceEntry(km: min(250, (record.effectiveDistanceMeters / 10).rounded() / 100),
-                          save: cardio.correctDistance)
+            DistanceEntry(km: min(250, (startingDistance / 10).rounded() / 100), save: cardio.correctDistance)
         }
     }
 }

@@ -130,10 +130,34 @@ public final class HealthService {
         try? store.dateOfBirthComponents().year
     }
 
-    /// Fills the profile's resting heart rate and age from Health when they are available.
+    /// A robust recent maximum heart rate: the second-highest daily peak over the last 180 days, so a single
+    /// optical glitch (a 230 bpm spike) doesn't count. Nil with fewer than five days of data.
+    public func observedMaxHeartRate(now: Date = .now) async -> Double? {
+        guard isAvailable else { return nil }
+        let calendar = Calendar.current
+        let end = calendar.startOfDay(for: now).addingTimeInterval(86_400)
+        let start = end.addingTimeInterval(-180 * 86_400)
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: end)
+        let descriptor = HKStatisticsCollectionQueryDescriptor(
+            predicate: .quantitySample(type: HKQuantityType(.heartRate), predicate: predicate),
+            options: .discreteMax, anchorDate: start, intervalComponents: DateComponents(day: 1))
+        guard let collection = try? await descriptor.result(for: store) else { return nil }
+        var peaks: [Double] = []
+        collection.enumerateStatistics(from: start, to: end) { stats, _ in
+            if let v = stats.maximumQuantity()?.doubleValue(for: .beatsPerMinute), v < 230 { peaks.append(v) }
+        }
+        guard peaks.count >= 5 else { return nil }
+        return peaks.sorted(by: >)[1]
+    }
+
+    /// Fills the profile's resting heart rate, age and observed maximum from Health when they are available.
     public func refresh(_ profile: AthleteProfile) async -> AthleteProfile {
         var p = profile
         var changed = false
+        if let peak = await observedMaxHeartRate(), abs(peak - (p.observedMaxHeartRate ?? 0)) >= 1 {
+            p.observedMaxHeartRate = peak.rounded()
+            changed = true
+        }
         if let resting = await latestRestingHeartRate(), abs(resting - p.restingHeartRate) >= 1 {
             p.restingHeartRate = resting.rounded()
             changed = true

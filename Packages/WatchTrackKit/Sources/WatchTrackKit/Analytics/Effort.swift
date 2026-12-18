@@ -5,13 +5,17 @@ import Foundation
 /// It blends what the heart did with what the arm did:
 /// - **Heart load** – peak heart rate as a share of heart-rate reserve (Karvonen).
 /// - **Heart rise** – how far the heart climbed during the set.
-/// - **Slowdown** – the last reps against the first reps. Reps get slower as you near failure;
-///   this is the same idea velocity-based-training coaches use, measured from the wrist.
+/// - **Slowdown** – the last reps against the *fastest* of the first three. Reps get slower as you near
+///   failure; velocity-based training measures the same thing as velocity loss from the best rep
+///   (González-Badillo et al. 2017). The first rep is often slow (unracking, settling), so it isn't the baseline.
 /// - **Range loss** – the last reps moving less than the first ones (half reps).
 /// - **Shake** – high-frequency tremor in the last reps against the first ones.
 ///
 /// Any signal that is missing (e.g. a stationary machine exercise with no rep data) is left out
 /// and the other weights are rescaled, so the score stays on the same 0–100 scale.
+///
+/// When the lifter rates the set themselves (1–10), that rating is half the score: research on velocity loss
+/// finds individual differences are large, so the lifter's own sense of reps left is worth as much as the sensors.
 public enum Effort {
     public struct Breakdown: Hashable, Sendable {
         public var heartLoad: Double?
@@ -19,12 +23,14 @@ public enum Effort {
         public var slowdown: Double?
         public var rangeLoss: Double?
         public var shake: Double?
+        /// The lifter's own rating mapped to 0–1 (5 or less → 0, 10 → 1).
+        public var felt: Double?
         public var grind: Double?
     }
 
     static let weights = (heartLoad: 0.30, heartRise: 0.10, slowdown: 0.30, rangeLoss: 0.15, shake: 0.15)
 
-    public static func breakdown(metrics: SetMetrics, profile: AthleteProfile) -> Breakdown {
+    public static func breakdown(metrics: SetMetrics, profile: AthleteProfile, feltEffort: Int? = nil) -> Breakdown {
         var b = Breakdown()
         let rest = profile.restingHeartRate
         let reserve = max(profile.maxHeartRate() - rest, 40)
@@ -38,17 +44,17 @@ public enum Effort {
         }
 
         if metrics.repDurations.count >= 4 {
-            let ratio = edgeRatio(metrics.repDurations)
+            let ratio = tailRatio(metrics.repDurations, baseline: .fastest)
             // 0 % slower → 0, 60 % slower → 1.
             b.slowdown = clamp01((ratio - 1) / 0.6)
         }
         if metrics.repAmplitudes.count >= 4 {
-            let ratio = edgeRatio(metrics.repAmplitudes)
+            let ratio = tailRatio(metrics.repAmplitudes, baseline: .median)
             // Losing 40 % of range → 1.
             b.rangeLoss = clamp01((1 - ratio) / 0.4)
         }
         if metrics.repTremor.count >= 4 {
-            let ratio = edgeRatio(metrics.repTremor)
+            let ratio = tailRatio(metrics.repTremor, baseline: .median)
             // Shake rising 150 % → 1.
             b.shake = clamp01((ratio - 1) / 1.5)
         }
@@ -59,21 +65,32 @@ public enum Effort {
         ]
         let present = parts.compactMap { value, weight in value.map { ($0, weight) } }
         let totalWeight = present.reduce(0) { $0 + $1.1 }
-        if totalWeight > 0 {
-            b.grind = (present.reduce(0) { $0 + $1.0 * $1.1 } / totalWeight * 100).rounded()
+        let sensed = totalWeight > 0 ? present.reduce(0) { $0 + $1.0 * $1.1 } / totalWeight : nil
+        if let feltEffort, (1...10).contains(feltEffort) {
+            b.felt = clamp01(Double(feltEffort - 5) / 5)
+        }
+        switch (sensed, b.felt) {
+        case let (s?, f?): b.grind = ((s + f) / 2 * 100).rounded()
+        case let (s?, nil): b.grind = (s * 100).rounded()
+        case let (nil, f?): b.grind = (f * 100).rounded()
+        case (nil, nil): b.grind = nil
         }
         return b
     }
 
-    public static func grind(metrics: SetMetrics, profile: AthleteProfile) -> Double? {
-        breakdown(metrics: metrics, profile: profile).grind
+    public static func grind(metrics: SetMetrics, profile: AthleteProfile, feltEffort: Int? = nil) -> Double? {
+        breakdown(metrics: metrics, profile: profile, feltEffort: feltEffort).grind
     }
 
-    /// Mean of the last two values divided by the mean of the first two.
-    static func edgeRatio(_ values: [Double]) -> Double {
-        let head = (values[0] + values[1]) / 2
+    enum Baseline { case fastest, median }
+
+    /// Mean of the last two values against a baseline from the first three: the smallest (for durations,
+    /// i.e. the fastest rep) or the median (for range and shake, so one odd early rep doesn't skew it).
+    static func tailRatio(_ values: [Double], baseline: Baseline) -> Double {
+        let head = Array(values.prefix(3)).sorted()
+        let base = baseline == .fastest ? head[0] : head[head.count / 2]
         let tail = (values[values.count - 1] + values[values.count - 2]) / 2
-        return head > 0 ? tail / head : 1
+        return base > 0 ? tail / base : 1
     }
 
     static func clamp01(_ x: Double) -> Double { min(max(x, 0), 1) }

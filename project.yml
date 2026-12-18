@@ -86,7 +86,7 @@ targets:
         WKBackgroundModes: [workout-processing]
         NSHealthShareUsageDescription: WatchTrack reads workout metrics to measure effort and distance, and steps for your daily total.
         NSHealthUpdateUsageDescription: WatchTrack saves your strength and cardio workouts to Health.
-        NSMotionUsageDescription: WatchTrack reads wrist motion to count reps and notice when a set ends.
+        NSMotionUsageDescription: WatchTrack reads wrist motion to count reps and notice when a set ends, and the barometer for climb on walks and runs.
         NSLocationWhenInUseUsageDescription: WatchTrack uses GPS to measure distance and pace on walks, runs and sprints.
     settings:
       base:

@@ -46,7 +46,14 @@ public enum RepDetectorEvent: Sendable, Hashable {
 /// side and coming back to it; that is counted the moment the wrist returns, so the haptic tick lands
 /// at the end of each rep.
 ///
-/// **Set end.** After at least `minRepsForAutoEnd` reps, `idleSeconds` without a new rep ends the set.
+/// **Set end.** After at least `minRepsForAutoEnd` reps, `idleSeconds` without a new rep ends the set. Slow-tempo
+/// sets get longer: the wait grows with rep length and the gap between reps, so a 4-second tempo set doesn't end between reps.
+///
+/// **Timing.** Integration and smoothing use each sample's real timestamp, so dropped or jittered samples and any
+/// sensor rate (50–200 Hz) give the same result. Windows are measured in seconds, not samples.
+///
+/// **Partial movements.** After two reps, a "rep" with less than a third of the typical range (re-racking,
+/// adjusting grip) is not counted.
 public final class RepDetector {
     public struct Configuration: Sendable {
         public var sampleRate: Double = 50
@@ -63,6 +70,10 @@ public final class RepDetector {
         public var minRepsForAutoEnd: Int = 2
         /// Hysteresis band as a fraction of the half-range of the recent signal.
         public var hysteresis: Double = 0.4
+        /// Longest wait for the next rep, however slow the tempo.
+        public var maxIdleSeconds: Double = 9
+        /// A rep smaller than this share of the median range so far is treated as a partial movement.
+        public var minRelativeAmplitude: Double = 0.35
 
         public init() {}
 
@@ -98,7 +109,8 @@ public final class RepDetector {
     private var velocity = 0.0
     private var travel = 0.0
     private var travelHistory: [Double] = []
-    private var samplesSinceAxisUpdate = 0
+    private var lastAxisUpdate: TimeInterval?
+    private var lastTime: TimeInterval?
     private var smoothed: Double?
     private var history: [(t: TimeInterval, v: Double)] = []
 
@@ -126,7 +138,8 @@ public final class RepDetector {
         velocity = 0
         travel = 0
         travelHistory = []
-        samplesSinceAxisUpdate = 0
+        lastAxisUpdate = nil
+        lastTime = nil
         smoothed = nil
         history = []
         side = nil
@@ -144,22 +157,26 @@ public final class RepDetector {
         let cfg = configuration
         var events: [RepDetectorEvent] = []
 
+        // Real time step, clamped so a long gap (sensor paused) can't blow up the integrators.
+        if let lastTime, sample.time <= lastTime { return [] }
+        let dt = lastTime.map { min(max(sample.time - $0, 0.001), 0.1) } ?? 1 / cfg.sampleRate
+        lastTime = sample.time
+
         buffer.append(sample)
-        let windowCount = Int(cfg.windowSeconds * cfg.sampleRate)
-        if buffer.count > windowCount { buffer.removeFirst(buffer.count - windowCount) }
+        let cutoff = sample.time - cfg.windowSeconds
+        if let keep = buffer.firstIndex(where: { $0.time >= cutoff }), keep > 0 { buffer.removeFirst(keep) }
 
         // Vertical travel (metres, up = positive): leaky double integral of acceleration against gravity.
-        let dt = 1 / cfg.sampleRate
         let leak = exp(-dt / 1.2)
         let up = -dot(sample.userAcceleration, normalize(sample.gravity)) * 9.81
         velocity = (velocity + up * dt) * leak
         travel = (travel + velocity * dt) * leak
         travelHistory.append(travel)
-        if travelHistory.count > windowCount { travelHistory.removeFirst(travelHistory.count - windowCount) }
-        samplesSinceAxisUpdate += 1
-        if axis == nil || samplesSinceAxisUpdate >= Int(cfg.sampleRate / 2) {
+        // One travel value per buffered sample.
+        if travelHistory.count > buffer.count { travelHistory.removeFirst(travelHistory.count - buffer.count) }
+        if axis == nil || sample.time - (lastAxisUpdate ?? -.infinity) >= 0.5 {
             updateAxis()
-            samplesSinceAxisUpdate = 0
+            lastAxisUpdate = sample.time
         }
         guard let axis else { return [] }
 
@@ -167,7 +184,7 @@ public final class RepDetector {
         let raw = useAcceleration
             ? travel
             : dot(sample.gravity - (gravityMean ?? sample.gravity), axis)
-        let alpha = 1 - exp(-1 / (cfg.sampleRate * 0.1))
+        let alpha = 1 - exp(-dt / 0.1)
         let s = smoothed.map { $0 + alpha * (raw - $0) } ?? raw
         smoothed = s
         history.append((sample.time, s))
@@ -220,7 +237,7 @@ public final class RepDetector {
         }
 
         // Set end.
-        if let last = reps.last, reps.count >= cfg.minRepsForAutoEnd, sample.time - last.end >= cfg.idleSeconds {
+        if let last = reps.last, reps.count >= cfg.minRepsForAutoEnd, sample.time - last.end >= idleLimit {
             ended = true
             events.append(.setEnded(lastRepEnd: last.end))
         }
@@ -236,6 +253,19 @@ public final class RepDetector {
         }
         ended = true
         return reps
+    }
+
+    /// Seconds without a rep before the set ends: the configured wait, or longer for slow tempos — about two
+    /// rep-lengths, or one and a half times the usual gap from one rep to the next, whichever is longer.
+    var idleLimit: TimeInterval {
+        guard !reps.isEmpty else { return configuration.idleSeconds }
+        let durations = reps.map(\.duration).sorted()
+        var wait = durations[durations.count / 2] * 2.2
+        if reps.count >= 2 {
+            let gaps = zip(reps.dropFirst(), reps).map { $0.end - $1.end }.sorted()
+            wait = max(wait, gaps[gaps.count / 2] * 1.5)
+        }
+        return min(max(configuration.idleSeconds, wait), configuration.maxIdleSeconds)
     }
 
     private func refinedFirstStart(fallback: TimeInterval, mid: Double, band: Double) -> TimeInterval {
@@ -258,7 +288,12 @@ public final class RepDetector {
         repStart = nil
         let duration = end - start
         guard duration >= configuration.minRepSeconds, duration <= configuration.maxRepSeconds else { return }
-        let rep = DetectedRep(index: reps.count, start: start, end: end, amplitude: repMax - repMin,
+        let amplitude = repMax - repMin
+        if reps.count >= 2 {
+            let sizes = reps.map(\.amplitude).sorted()
+            if amplitude < sizes[sizes.count / 2] * configuration.minRelativeAmplitude { return }
+        }
+        let rep = DetectedRep(index: reps.count, start: start, end: end, amplitude: amplitude,
                               tremor: shakeCount > 0 ? (shakeSum / Double(shakeCount)).squareRoot() : 0)
         reps.append(rep)
         events.append(.rep(rep))

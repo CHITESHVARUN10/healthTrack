@@ -163,7 +163,7 @@ private struct SetDetail: View {
     }
 
     private func signals(_ metrics: SetMetrics) -> some View {
-        let parts = Effort.breakdown(metrics: metrics, profile: model.profile)
+        let parts = Effort.breakdown(metrics: metrics, profile: model.profile, feltEffort: set.feltEffort)
         let times = metrics.repDurations
         return VStack(alignment: .leading, spacing: 12) {
             if let first = times.first, let last = times.last {
@@ -196,11 +196,13 @@ private struct SetDetail: View {
                     ("How sharply your pulse rose", parts.heartRise),
                     ("Slower final reps", parts.slowdown),
                     ("Shorter wrist travel", parts.rangeLoss),
-                    ("More shaking at the end", parts.shake)
+                    ("More shaking at the end", parts.shake),
+                    ("How hard it felt", parts.felt)
                 ]
                 let ordered = signals.sorted { ($0.1 ?? -1) > ($1.1 ?? -1) }
                 Text("Effort signals").font(.headline)
-                Text("Grind runs from 0 to 100. Higher scores mean more strain.")
+                Text(parts.felt == nil ? "Grind runs from 0 to 100. Higher scores mean more strain."
+                     : "Grind runs from 0 to 100. Half comes from the sensors, half from how hard it felt.")
                     .font(.footnote).foregroundStyle(.logSecondary)
                 ForEach(ordered.indices, id: \.self) { i in signal(ordered[i].0, ordered[i].1, strongest: i == 0) }
             }

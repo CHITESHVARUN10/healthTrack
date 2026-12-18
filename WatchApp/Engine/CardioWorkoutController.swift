@@ -1,4 +1,5 @@
 import CoreLocation
+import CoreMotion
 import Foundation
 import HealthKit
 import SwiftData
@@ -9,6 +10,11 @@ import WatchTrackKit
 /// Sprint detection: speed above `sprintSpeed` for two readings in a row opens an interval; dropping
 /// under 80 % of it closes the interval. Each interval keeps its distance, time and top speed, so the
 /// phone can show whether sprints are getting faster and whether they hold up longer.
+///
+/// Speed outdoors comes from GPS Doppler (`CLLocation.speed`), which reads speed directly from the satellite
+/// signal and doesn't wobble with position noise; Health's running speed fills in when no good fix is fresh.
+/// Route elevation uses the barometer, anchored once to a good GPS altitude, because GPS altitude alone
+/// drifts by metres between fixes and inflates climb.
 @MainActor
 @Observable
 final class CardioWorkoutController: NSObject {
@@ -47,6 +53,12 @@ final class CardioWorkoutController: NSObject {
     private var routeBuilder: HKWorkoutRouteBuilder?
     /// Number of GPS points kept so far. Zero outdoors means no fix yet.
     private(set) var routePointCount = 0
+    /// Last trustworthy Doppler speed. Preferred over Health's speed while it is fresh.
+    private var gpsSpeed: (date: Date, value: Double)?
+    private let altimeter = CMAltimeter()
+    /// Barometric height change since the altimeter started (metres), and the GPS altitude it is pinned to.
+    private var relativeAltitude: Double?
+    private var altitudeAnchor: Double?
 
     init(container: ModelContainer) {
         self.container = container
@@ -99,6 +111,15 @@ final class CardioWorkoutController: NSObject {
         routePointCount = 0
         guard !mode.isIndoor else { return }
         recorder = RouteRecorder(startedAt: date)
+        gpsSpeed = nil
+        relativeAltitude = nil
+        altitudeAnchor = nil
+        if CMAltimeter.isRelativeAltitudeAvailable() {
+            altimeter.startRelativeAltitudeUpdates(to: .main) { [weak self] data, _ in
+                guard let meters = data?.relativeAltitude.doubleValue else { return }
+                MainActor.assumeIsolated { self?.relativeAltitude = meters }
+            }
+        }
         routeBuilder = HKWorkoutRouteBuilder(healthStore: HealthService.shared.store, device: nil)
         locations.delegate = self
         locations.activityType = .fitness
@@ -111,13 +132,32 @@ final class CardioWorkoutController: NSObject {
         guard isActive, !isPaused, recorder != nil else { return }
         let good = fixes.filter { $0.horizontalAccuracy >= 0 && $0.horizontalAccuracy <= 30 }
         for fix in good {
-            recorder?.add(lat: fix.coordinate.latitude, lon: fix.coordinate.longitude, altitude: fix.altitude,
-                          verticalAccuracy: fix.verticalAccuracy, speed: fix.speed, horizontalAccuracy: fix.horizontalAccuracy,
+            var altitude = fix.altitude, verticalAccuracy = fix.verticalAccuracy
+            if let relativeAltitude {
+                // Pin the barometer to the first decent GPS altitude, then follow the barometer.
+                if altitudeAnchor == nil, verticalAccuracy >= 0, verticalAccuracy <= 15 { altitudeAnchor = altitude - relativeAltitude }
+                if let altitudeAnchor {
+                    altitude = altitudeAnchor + relativeAltitude
+                    verticalAccuracy = 1
+                }
+            }
+            recorder?.add(lat: fix.coordinate.latitude, lon: fix.coordinate.longitude, altitude: altitude,
+                          verticalAccuracy: verticalAccuracy, speed: fix.speed, horizontalAccuracy: fix.horizontalAccuracy,
                           at: fix.timestamp)
         }
         routePointCount = recorder?.points.count ?? 0
         if !good.isEmpty { routeBuilder?.insertRouteData(good) { _, _ in } }
+        // Doppler speed: only when the receiver says it's within ~1 m/s, and the fix isn't stale.
+        if let fix = good.last(where: { $0.speed >= 0 && $0.speedAccuracy >= 0 && $0.speedAccuracy <= 1 }),
+           fix.timestamp.timeIntervalSinceNow > -5 {
+            gpsSpeed = (fix.timestamp, fix.speed)
+            speed = fix.speed
+            trackIntervals(at: fix.timestamp)
+        }
     }
+
+    /// GPS speed counts while it's under 5 s old; after that (tunnel, trees) Health's estimate takes over.
+    private var hasFreshGPSSpeed: Bool { gpsSpeed.map { $0.date.timeIntervalSinceNow > -5 } ?? false }
 
     func togglePause() {
         guard let hkSession else { return }
@@ -131,6 +171,7 @@ final class CardioWorkoutController: NSObject {
         let end = Date.now
         closeInterval(at: end)
         locations.stopUpdatingLocation()
+        altimeter.stopRelativeAltitudeUpdates()
         hkSession?.end()
         var avg: Double?, max: Double?, kcal: Double?
         if let builder {
@@ -191,13 +232,15 @@ final class CardioWorkoutController: NSObject {
             heartSamples.append(heart)
         }
         if let energy { activeEnergy = energy }
+        let gpsLeads = hasFreshGPSSpeed
         if let distance {
-            if speedReading == nil, let last = lastDistanceReading, date.timeIntervalSince(last.date) >= 1 {
+            if !gpsLeads, speedReading == nil, let last = lastDistanceReading, date.timeIntervalSince(last.date) >= 1 {
                 speed = max(distance - last.meters, 0) / date.timeIntervalSince(last.date)
             }
             distanceMeters = distance
             lastDistanceReading = (date, distance)
         }
+        guard !gpsLeads else { return }
         if let speedReading { speed = speedReading }
         trackIntervals(at: date)
     }

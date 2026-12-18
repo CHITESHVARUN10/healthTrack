@@ -16,6 +16,9 @@ public struct AthleteProfile: Codable, Hashable, Sendable {
     public var weighInIntervalDays: Int
     /// Hour of the day (0–23) the weigh-in reminder appears.
     public var checkInHour: Int
+    /// Highest heart rate actually seen in Health recently (a robust daily peak, not a single spike).
+    /// Used when it is above the age estimate, which is off by ±10 bpm for many people.
+    public var observedMaxHeartRate: Double?
     /// Visual theme, shared by phone, watch and Live Activity.
     public var theme: AppTheme
     public var updatedAt: Date
@@ -36,7 +39,7 @@ public struct AthleteProfile: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case birthYear, restingHeartRate, maxHeartRateOverride, unit, defaultRestSeconds, weighInIntervalDays, checkInHour, theme, lengthUnit, updatedAt
+        case birthYear, restingHeartRate, maxHeartRateOverride, unit, defaultRestSeconds, weighInIntervalDays, checkInHour, theme, lengthUnit, observedMaxHeartRate, updatedAt
     }
 
     /// Tolerates profiles saved by older versions that lack newer fields.
@@ -52,15 +55,21 @@ public struct AthleteProfile: Codable, Hashable, Sendable {
         checkInHour = try c.decodeIfPresent(Int.self, forKey: .checkInHour) ?? d.checkInHour
         theme = (try? c.decodeIfPresent(AppTheme.self, forKey: .theme)) ?? d.theme
         lengthUnit = (try? c.decodeIfPresent(LengthUnit.self, forKey: .lengthUnit)) ?? d.lengthUnit
+        observedMaxHeartRate = try? c.decodeIfPresent(Double.self, forKey: .observedMaxHeartRate)
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? d.updatedAt
     }
 
-    /// Tanaka estimate (208 − 0.7 × age), falling back to 190 when age is unknown.
+    /// The manual value if set; otherwise the Tanaka estimate (208 − 0.7 × age, or 190 when age is unknown),
+    /// raised to the highest rate actually seen when that is higher. A heart that has really reached 196 has a
+    /// maximum of at least 196, whatever the formula says.
     public func maxHeartRate(now: Date = .now) -> Double {
         if let maxHeartRateOverride { return maxHeartRateOverride }
-        guard let birthYear else { return 190 }
-        let age = Double(Calendar.current.component(.year, from: now) - birthYear)
-        return 208 - 0.7 * age
+        var estimate = 190.0
+        if let birthYear {
+            estimate = 208 - 0.7 * Double(Calendar.current.component(.year, from: now) - birthYear)
+        }
+        if let seen = observedMaxHeartRate, (140...225).contains(seen) { return max(estimate, seen) }
+        return estimate
     }
 
     private static let key = "athleteProfile.v1"
