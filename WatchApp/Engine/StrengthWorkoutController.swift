@@ -71,7 +71,8 @@ final class StrengthWorkoutController: NSObject {
     // MARK: - Lifecycle
 
     /// Starts a workout for a split day (or an empty free session when `day` is nil).
-    func start(day: SplitDay?, split: TrainingSplit?) async {
+    /// `oneOff` marks a swapped day that shouldn't move the rotation; nil follows today's swap, if any.
+    func start(day: SplitDay?, split: TrainingSplit?, oneOff: Bool? = nil) async {
         guard !isActive else { return }
         errorMessage = nil
         let health = HealthService.shared
@@ -90,7 +91,9 @@ final class StrengthWorkoutController: NSObject {
         workoutRecords = []
         let now = Date.now
         startedAt = now
-        session = writer.startSession(dayTitle: title, splitID: split?.id, dayIndex: day?.index, source: .watch, at: now)
+        let skipsRotation = oneOff ?? (day.flatMap { d in split.map { queries.isOneOff(d, in: $0, now: now) } } ?? false)
+        session = writer.startSession(dayTitle: title, splitID: split?.id, dayIndex: day?.index, dayID: day?.id,
+                                      oneOff: skipsRotation, source: .watch, at: now)
 
         let config = HKWorkoutConfiguration()
         config.activityType = .traditionalStrengthTraining

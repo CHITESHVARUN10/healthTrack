@@ -80,17 +80,18 @@ private struct WatchHome: View {
         let split = splits.first
         let day = free ? nil : split?.days.first { $0.id == selection } ?? split.flatMap(model.queries.suggestedDay)
         let last = sessions.first {
-            $0.isFinished && $0.splitID == day?.split?.id && $0.splitDayIndex == day?.index && !$0.entries.isEmpty
+            $0.isFinished && !$0.entries.isEmpty && day != nil && day?.split?.day(for: $0)?.id == day?.id
         }
         let names = (day?.exerciseIDs ?? []).compactMap { model.queries.exercise(id: $0)?.name }
-        let data = TodayPlan(title: day?.title, index: day?.index, days: split?.days.count ?? 0,
+        let data = TodayPlan(title: day?.title, index: day.flatMap { d in split?.position(of: d) }, days: split?.days.count ?? 0,
                              isRest: day?.isRest ?? false, exercises: names,
                              previousSets: last?.entries.reduce(0) { $0 + $1.sets.count },
                              steps: steps.map(Int.init), week: week)
         Dashboard(plan: data) {
             if let day, day.isRest {
                 let writer = SessionWriter(context: model.container.mainContext)
-                let session = writer.startSession(dayTitle: day.title, splitID: split?.id, dayIndex: day.index, source: .watch)
+                let session = writer.startSession(dayTitle: day.title, splitID: split?.id, dayIndex: day.index, dayID: day.id,
+                                                  oneOff: split.map { model.queries.isOneOff(day, in: $0) } ?? false, source: .watch)
                 writer.finish(session)
                 SyncEngine.shared.send(writer.commit(session))
                 selection = nil
@@ -104,9 +105,10 @@ private struct WatchHome: View {
             }
         } days: {
             if let split {
-                DayBrowser(items: split.orderedDays.map { ($0.title, $0.isRest ? "Rest" : "\($0.exerciseIDs.count) exercises") },
-                           current: day?.index) { chosen in
-                    selection = chosen.flatMap { index in split.orderedDays.first { $0.index == index }?.id }
+                let order = split.rotationDays()
+                DayBrowser(items: order.map { ($0.title, $0.isRest ? "Rest" : "\($0.exerciseIDs.count) exercises") },
+                           current: order.firstIndex { $0.id == day?.id }) { chosen in
+                    selection = chosen.map { order[$0].id }
                     free = chosen == nil
                 }
             }

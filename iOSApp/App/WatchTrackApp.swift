@@ -69,6 +69,7 @@ final class PhoneAppModel {
         sync.onLiveMessage = { [weak self] message in self?.live.receive(message) }
         sync.onProfile = { [weak self] profile in self?.profile = profile }
         sync.activate(container: container)
+        TrainingQueries(context: container.mainContext).backfillDayIDs()
     }
 
     var writer: SessionWriter { SessionWriter(context: container.mainContext) }

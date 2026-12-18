@@ -48,6 +48,7 @@ final class WatchAppModel {
             if case .command(let command) = message { self?.strength.handle(command) }
         }
         sync.activate(container: container)
+        TrainingQueries(context: container.mainContext).backfillDayIDs()
     }
 
     var queries: TrainingQueries { TrainingQueries(context: container.mainContext) }

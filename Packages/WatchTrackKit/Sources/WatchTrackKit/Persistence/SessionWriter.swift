@@ -9,8 +9,10 @@ public struct SessionWriter {
 
     public init(context: ModelContext) { self.context = context }
 
-    public func startSession(dayTitle: String, splitID: UUID?, dayIndex: Int?, source: DeviceSource, at date: Date = .now) -> WorkoutSession {
-        let session = WorkoutSession(startedAt: date, splitID: splitID, splitDayIndex: dayIndex, dayTitle: dayTitle, source: source, updatedAt: date)
+    public func startSession(dayTitle: String, splitID: UUID?, dayIndex: Int?, dayID: UUID? = nil, oneOff: Bool = false,
+                             source: DeviceSource, at date: Date = .now) -> WorkoutSession {
+        let session = WorkoutSession(startedAt: date, splitID: splitID, splitDayIndex: dayIndex, splitDayID: dayID, oneOff: oneOff,
+                                     dayTitle: dayTitle, source: source, updatedAt: date)
         context.insert(session)
         try? context.save()
         return session
@@ -78,6 +80,36 @@ public struct SessionWriter {
         return (split, .split(split.record))
     }
 
+    /// Makes `day` the plan for the calendar day of `date`. `justOnce` keeps the rotation where it was.
+    public func swap(_ split: TrainingSplit, to day: SplitDay, on date: Date = .now, justOnce: Bool) -> SyncItem {
+        var plan = split.plan
+        plan.swap = .init(date: Calendar.current.startOfDay(for: date), dayID: day.id, justOnce: justOnce)
+        split.plan = plan
+        return commit(split)
+    }
+
+    public func clearSwap(_ split: TrainingSplit) -> SyncItem {
+        var plan = split.plan
+        plan.swap = nil
+        split.plan = plan
+        return commit(split)
+    }
+
+    /// From the start of `date`'s day, run the days in `order`, starting with its first day.
+    public func restart(_ split: TrainingSplit, order: [SplitDay], from date: Date) -> SyncItem {
+        var plan = split.plan
+        plan.restart = .init(from: Calendar.current.startOfDay(for: date), order: order.map(\.id))
+        split.plan = plan
+        return commit(split)
+    }
+
+    public func clearRestart(_ split: TrainingSplit) -> SyncItem {
+        var plan = split.plan
+        plan.restart = nil
+        split.plan = plan
+        return commit(split)
+    }
+
     public func commit(_ split: TrainingSplit) -> SyncItem {
         split.updatedAt = .now
         try? context.save()
@@ -118,16 +150,48 @@ public struct TrainingQueries {
         return try? context.fetch(FetchDescriptor<CustomExercise>(predicate: #Predicate { $0.id == id })).first?.definition
     }
 
-    /// The day that should come next for the active split.
-    public func suggestedDay(for split: TrainingSplit) -> SplitDay? {
+    /// The day that should come next for the active split, after any swap or restart. See `SplitScheduler.nextDay`.
+    public func suggestedDay(for split: TrainingSplit) -> SplitDay? { suggestedDay(for: split, now: .now) }
+
+    public func suggestedDay(for split: TrainingSplit, now: Date) -> SplitDay? {
         let splitID: UUID? = split.id
-        var descriptor = FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.splitID == splitID && $0.endedAt != nil },
-                                                         sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
-        descriptor.fetchLimit = 1
-        let last = (try? context.fetch(descriptor))?.first?.splitDayIndex
-        let days = split.orderedDays
-        guard let index = SplitScheduler.nextDayIndex(dayCount: days.count, cycles: split.cycles, lastCompletedIndex: last) else { return nil }
-        return days[index]
+        let descriptor = FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.splitID == splitID && $0.endedAt != nil })
+        let history = ((try? context.fetch(descriptor)) ?? []).map(\.rotationItem)
+        guard let next = SplitScheduler.nextDay(days: split.days.map(\.rotationDay), plan: split.plan, cycles: split.cycles,
+                                                history: history, now: now) else { return nil }
+        return split.days.first { $0.id == next.id }
+    }
+
+    /// The day the rotation would suggest if today's swap weren't there. Shown as "instead of Arms".
+    public func rotationDay(for split: TrainingSplit, now: Date = .now) -> SplitDay? {
+        var plain = split.plan
+        plain.swap = nil
+        let splitID: UUID? = split.id
+        let descriptor = FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.splitID == splitID && $0.endedAt != nil })
+        let history = ((try? context.fetch(descriptor)) ?? []).map(\.rotationItem)
+        guard let next = SplitScheduler.nextDay(days: split.days.map(\.rotationDay), plan: plain, cycles: split.cycles,
+                                                history: history, now: now) else { return nil }
+        return split.days.first { $0.id == next.id }
+    }
+
+    /// Whether a session of `day` started now should be a one-off: true when today's swap says "just once" for it.
+    public func isOneOff(_ day: SplitDay, in split: TrainingSplit, now: Date = .now) -> Bool {
+        guard let swap = split.plan.swap(on: now), swap.dayID == day.id else { return false }
+        return swap.justOnce
+    }
+
+    /// Fills in `splitDayID` on sessions saved before days had ids in sessions, using the saved index.
+    /// Run once at launch, before any reorder can change what an index means.
+    /// Doesn't bump `updatedAt`: both devices backfill the same value, so there is nothing to sync.
+    public func backfillDayIDs() {
+        let sessions = (try? context.fetch(FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.splitDayID == nil && $0.splitID != nil }))) ?? []
+        guard !sessions.isEmpty else { return }
+        let splits = (try? context.fetch(FetchDescriptor<TrainingSplit>())) ?? []
+        for session in sessions {
+            guard let split = splits.first(where: { $0.id == session.splitID }), let day = split.day(for: session) else { continue }
+            session.splitDayID = day.id
+        }
+        try? context.save()
     }
 
     /// The most recent sets of this exercise from earlier sessions (excluding `excluding`), newest session first.

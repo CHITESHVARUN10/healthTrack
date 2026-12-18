@@ -3,7 +3,7 @@ import HealthKit
 import Observation
 import WatchTrackKit
 
-/// Phone-only outdoor recording. No route is retained or transferred.
+/// Phone-only outdoor recording. The thinned GPS track is saved with the session for the route map.
 @MainActor @Observable
 final class PhoneCardioTracker: NSObject, CLLocationManagerDelegate {
     private let location = CLLocationManager()
@@ -14,6 +14,9 @@ final class PhoneCardioTracker: NSObject, CLLocationManagerDelegate {
     private var fast = 0
     private var heartTask: Task<Void, Never>?
     private var pulses: [Double] = []
+    private var recorder: RouteRecorder?
+    /// The track so far, for a live map.
+    private(set) var route: [RoutePoint] = []
     private(set) var mode: CardioMode = .run
     private(set) var startedAt: Date?
     private(set) var distance = 0.0
@@ -37,6 +40,8 @@ final class PhoneCardioTracker: NSObject, CLLocationManagerDelegate {
         sprint = nil
         intervals = []
         pulses = []
+        recorder = mode.isIndoor ? nil : RouteRecorder(startedAt: startedAt ?? .now)
+        route = []
         location.delegate = self
         location.activityType = .fitness
         location.desiredAccuracy = kCLLocationAccuracyBest
@@ -88,6 +93,7 @@ final class PhoneCardioTracker: NSObject, CLLocationManagerDelegate {
             record.averageHeartRate = pulses.reduce(0,+) / Double(pulses.count)
             record.maxHeartRate = pulses.max()
         }
+        if let points = recorder?.points, points.count > 1 { record.route = points }
         try model.saveCardio(record)
         stop()
         return record
@@ -127,6 +133,11 @@ final class PhoneCardioTracker: NSObject, CLLocationManagerDelegate {
         guard let startedAt, !paused, reading.timestamp >= startedAt,
               (0...30).contains(reading.horizontalAccuracy), reading.timestamp > (last?.timestamp ?? .distantPast) else { return }
         status = ""
+        if recorder?.add(lat: reading.coordinate.latitude, lon: reading.coordinate.longitude, altitude: reading.altitude,
+                         verticalAccuracy: reading.verticalAccuracy, speed: reading.speed,
+                         horizontalAccuracy: reading.horizontalAccuracy, at: reading.timestamp) == true {
+            route = recorder?.points ?? route
+        }
         defer { last = reading }
         guard let last else { return }
         let dt = reading.timestamp.timeIntervalSince(last.timestamp)

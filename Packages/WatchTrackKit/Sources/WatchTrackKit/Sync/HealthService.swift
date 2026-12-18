@@ -13,6 +13,7 @@ public final class HealthService {
 
     private var shareTypes: Set<HKSampleType> {
         [HKObjectType.workoutType(),
+         HKSeriesType.workoutRoute(),
          HKQuantityType(.activeEnergyBurned),
          HKQuantityType(.distanceWalkingRunning),
          HKQuantityType(.heartRate),
@@ -23,6 +24,7 @@ public final class HealthService {
 
     private var readTypes: Set<HKObjectType> {
         [HKObjectType.workoutType(),
+         HKSeriesType.workoutRoute(),
          HKQuantityType(.heartRate),
          HKQuantityType(.restingHeartRate),
          HKQuantityType(.activeEnergyBurned),

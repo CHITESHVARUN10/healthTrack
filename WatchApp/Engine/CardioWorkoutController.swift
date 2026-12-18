@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 import HealthKit
 import SwiftData
@@ -40,6 +41,12 @@ final class CardioWorkoutController: NSObject {
     private var lastDistanceReading: (date: Date, meters: Double)?
     private var fastReadings = 0
     private var openInterval: (start: Date, startMeters: Double, peak: Double)?
+    // GPS track for outdoor sessions: thinned points for the app's map, raw fixes for Health's route.
+    private let locations = CLLocationManager()
+    private var recorder: RouteRecorder?
+    private var routeBuilder: HKWorkoutRouteBuilder?
+    /// Number of GPS points kept so far. Zero outdoors means no fix yet.
+    private(set) var routePointCount = 0
 
     init(container: ModelContainer) {
         self.container = container
@@ -82,24 +89,56 @@ final class CardioWorkoutController: NSObject {
         }
         startedAt = now
         isActive = true
+        startRoute(at: now)
         Haptics.started()
+    }
+
+    private func startRoute(at date: Date) {
+        recorder = nil
+        routeBuilder = nil
+        routePointCount = 0
+        guard !mode.isIndoor else { return }
+        recorder = RouteRecorder(startedAt: date)
+        routeBuilder = HKWorkoutRouteBuilder(healthStore: HealthService.shared.store, device: nil)
+        locations.delegate = self
+        locations.activityType = .fitness
+        locations.desiredAccuracy = kCLLocationAccuracyBest
+        if locations.authorizationStatus == .notDetermined { locations.requestWhenInUseAuthorization() }
+        locations.startUpdatingLocation()
+    }
+
+    fileprivate func receive(fixes: [CLLocation]) {
+        guard isActive, !isPaused, recorder != nil else { return }
+        let good = fixes.filter { $0.horizontalAccuracy >= 0 && $0.horizontalAccuracy <= 30 }
+        for fix in good {
+            recorder?.add(lat: fix.coordinate.latitude, lon: fix.coordinate.longitude, altitude: fix.altitude,
+                          verticalAccuracy: fix.verticalAccuracy, speed: fix.speed, horizontalAccuracy: fix.horizontalAccuracy,
+                          at: fix.timestamp)
+        }
+        routePointCount = recorder?.points.count ?? 0
+        if !good.isEmpty { routeBuilder?.insertRouteData(good) { _, _ in } }
     }
 
     func togglePause() {
         guard let hkSession else { return }
         if isPaused { hkSession.resume() } else { hkSession.pause() }
         isPaused.toggle()
+        // Fixes taken while paused are skipped in `receive(fixes:)`, so the map shows a gap, not a stroll.
     }
 
     func end() async {
         guard isActive, let startedAt else { return }
         let end = Date.now
         closeInterval(at: end)
+        locations.stopUpdatingLocation()
         hkSession?.end()
         var avg: Double?, max: Double?, kcal: Double?
         if let builder {
             try? await builder.endCollection(at: end)
-            _ = try? await builder.finishWorkout()
+            let workout = try? await builder.finishWorkout()
+            if let workout, let routeBuilder, (recorder?.points.count ?? 0) > 1 {
+                _ = try? await routeBuilder.finishRoute(with: workout, metadata: nil)
+            }
             let hr = builder.statistics(for: HKQuantityType(.heartRate))
             avg = hr?.averageQuantity()?.doubleValue(for: .beatsPerMinute)
             max = hr?.maximumQuantity()?.doubleValue(for: .beatsPerMinute)
@@ -111,6 +150,9 @@ final class CardioWorkoutController: NSObject {
         record.maxHeartRate = max ?? heartSamples.max()
         record.activeEnergyKcal = kcal ?? activeEnergy
         record.steps = await HealthService.shared.steps(from: startedAt, to: end)
+        if let points = recorder?.points, points.count > 1 { record.route = points }
+        recorder = nil
+        routeBuilder = nil
         container.mainContext.insert(record)
         try? container.mainContext.save()
         SyncEngine.shared.send(.cardio(record.record))
@@ -188,6 +230,14 @@ final class CardioWorkoutController: NSObject {
         isSprinting = false
         Haptics.intervalChange()
     }
+}
+
+extension CardioWorkoutController: CLLocationManagerDelegate {
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        Task { @MainActor in self.receive(fixes: locations) }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
 }
 
 extension CardioWorkoutController: HKWorkoutSessionDelegate, HKLiveWorkoutBuilderDelegate {

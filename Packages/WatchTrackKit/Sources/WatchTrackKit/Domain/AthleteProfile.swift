@@ -8,6 +8,8 @@ public struct AthleteProfile: Codable, Hashable, Sendable {
     /// Manual override for max heart rate. When nil it is estimated from age.
     public var maxHeartRateOverride: Double?
     public var unit: WeightUnit
+    /// Unit for tape measurements.
+    public var lengthUnit: LengthUnit
     /// Seconds of rest the timer counts down after each set.
     public var defaultRestSeconds: Int
     /// Days between weigh-in reminders (7 = weekly, 14 = every two weeks).
@@ -20,7 +22,7 @@ public struct AthleteProfile: Codable, Hashable, Sendable {
 
     public init(birthYear: Int? = nil, restingHeartRate: Double = 62, maxHeartRateOverride: Double? = nil,
                 unit: WeightUnit = .kg, defaultRestSeconds: Int = 90, weighInIntervalDays: Int = 7, checkInHour: Int = 8,
-                theme: AppTheme = .imprint, updatedAt: Date = .distantPast) {
+                theme: AppTheme = .imprint, lengthUnit: LengthUnit = .cm, updatedAt: Date = .distantPast) {
         self.birthYear = birthYear
         self.restingHeartRate = restingHeartRate
         self.maxHeartRateOverride = maxHeartRateOverride
@@ -29,11 +31,12 @@ public struct AthleteProfile: Codable, Hashable, Sendable {
         self.weighInIntervalDays = weighInIntervalDays
         self.checkInHour = checkInHour
         self.theme = theme
+        self.lengthUnit = lengthUnit
         self.updatedAt = updatedAt
     }
 
     private enum CodingKeys: String, CodingKey {
-        case birthYear, restingHeartRate, maxHeartRateOverride, unit, defaultRestSeconds, weighInIntervalDays, checkInHour, theme, updatedAt
+        case birthYear, restingHeartRate, maxHeartRateOverride, unit, defaultRestSeconds, weighInIntervalDays, checkInHour, theme, lengthUnit, updatedAt
     }
 
     /// Tolerates profiles saved by older versions that lack newer fields.
@@ -48,6 +51,7 @@ public struct AthleteProfile: Codable, Hashable, Sendable {
         weighInIntervalDays = try c.decodeIfPresent(Int.self, forKey: .weighInIntervalDays) ?? d.weighInIntervalDays
         checkInHour = try c.decodeIfPresent(Int.self, forKey: .checkInHour) ?? d.checkInHour
         theme = (try? c.decodeIfPresent(AppTheme.self, forKey: .theme)) ?? d.theme
+        lengthUnit = (try? c.decodeIfPresent(LengthUnit.self, forKey: .lengthUnit)) ?? d.lengthUnit
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? d.updatedAt
     }
 

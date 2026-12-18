@@ -39,11 +39,11 @@ struct TodayView: View {
                     if let day, let split {
                         VStack(alignment: .leading, spacing: 10) {
                             Menu {
-                                ForEach(split.orderedDays) { item in
-                                    Button("Day \(item.index + 1)  \(item.title)") { selected = item.id }
+                                ForEach(Array(split.rotationDays().enumerated()), id: \.element.id) { place, item in
+                                    Button("Day \(place + 1)  \(item.title)") { selected = item.id }
                                 }
                             } label: {
-                                DayHeading(title: day.title, index: day.index, count: split.days.count)
+                                DayHeading(title: day.title, index: split.position(of: day) ?? 0, count: split.days.count)
                             }.buttonStyle(.plain).accessibilityHint("Choose another day")
                             TrainingWeek(sessions: sessions, split: split, today: suggested ?? day, selected: $selected)
                         }
@@ -105,8 +105,8 @@ struct TodayView: View {
                     if let split {
                         ToolbarItem(placement: .topBarTrailing) {
                             Menu("Choose day", systemImage: "calendar") {
-                                ForEach(split.orderedDays) { day in
-                                    Button("Day \(day.index + 1)  \(day.title)") { selected = day.id }
+                                ForEach(Array(split.rotationDays().enumerated()), id: \.element.id) { place, day in
+                                    Button("Day \(place + 1)  \(day.title)") { selected = day.id }
                                 }
                                 Button("Free session on iPhone") { _ = model.startPhoneSession(nil) }
                                 Button("Edit split") { setup = true }
@@ -198,7 +198,7 @@ struct ManualWorkout: View {
 
     private var planned: [String] {
         guard let split = model.queries.activeSplit(), split.id == session.splitID else { return [] }
-        return split.days.first { $0.index == session.splitDayIndex }?.exerciseIDs ?? []
+        return split.day(for: session)?.exerciseIDs ?? []
     }
 
     var body: some View {

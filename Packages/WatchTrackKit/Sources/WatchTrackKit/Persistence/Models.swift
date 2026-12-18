@@ -11,6 +11,8 @@ public final class TrainingSplit {
     /// When true the days repeat forever (day 3 → day 1). When false the plan stops after the last day.
     public var cycles: Bool
     public var isActive: Bool
+    /// JSON `RotationPlan`: today's swap and any scheduled restart. Nil when there is neither.
+    public var planData: Data?
     public var createdAt: Date
     public var updatedAt: Date
     @Relationship(deleteRule: .cascade, inverse: \SplitDay.split) public var days: [SplitDay]
@@ -29,6 +31,29 @@ public final class TrainingSplit {
 
     public var kind: SplitKind { SplitKind(rawValue: kindRaw) ?? .custom }
     public var orderedDays: [SplitDay] { days.sorted { $0.index < $1.index } }
+
+    public var plan: RotationPlan {
+        get { RotationPlan.decode(planData) }
+        set { planData = RotationPlan.encode(newValue) }
+    }
+
+    /// Days in the order the rotation runs at `date` (the scheduled order once a restart has begun).
+    public func rotationDays(at date: Date = .now) -> [SplitDay] {
+        let byID = Dictionary(uniqueKeysWithValues: days.map { ($0.id, $0) })
+        return SplitScheduler.order(of: days.map(\.rotationDay), plan: plan, at: date).compactMap { byID[$0.id] }
+    }
+
+    /// Zero-based place of `day` in the rotation at `date`, for "Day 2 of 3".
+    public func position(of day: SplitDay, at date: Date = .now) -> Int? {
+        rotationDays(at: date).firstIndex { $0.id == day.id }
+    }
+
+    /// The day a session of this split was, matched by id, then index, then title.
+    public func day(for session: WorkoutSession) -> SplitDay? {
+        guard session.splitID == id else { return nil }
+        guard let found = SplitScheduler.resolve(session.rotationItem, in: days.map(\.rotationDay)) else { return nil }
+        return days.first { $0.id == found.id }
+    }
 }
 
 @Model
@@ -51,6 +76,7 @@ public final class SplitDay {
     }
 
     public var muscles: [MuscleGroup] { musclesRaw.compactMap(MuscleGroup.init(rawValue:)) }
+    public var rotationDay: RotationDay { RotationDay(id: id, index: index, title: title) }
 }
 
 // MARK: - Custom exercises
@@ -93,6 +119,10 @@ public final class WorkoutSession {
     public var endedAt: Date?
     public var splitID: UUID?
     public var splitDayIndex: Int?
+    /// The split day's id. Index alone breaks when days are reordered; older sessions only have the index.
+    public var splitDayID: UUID?
+    /// True when this was a one-off swap that shouldn't move the rotation. Nil (older sessions) means false.
+    public var oneOff: Bool?
     public var dayTitle: String
     public var sourceRaw: String
     public var averageHeartRate: Double?
@@ -102,12 +132,15 @@ public final class WorkoutSession {
     @Relationship(deleteRule: .cascade, inverse: \ExerciseEntry.session) public var entries: [ExerciseEntry]
 
     public init(id: UUID = UUID(), startedAt: Date = .now, endedAt: Date? = nil, splitID: UUID? = nil, splitDayIndex: Int? = nil,
+                splitDayID: UUID? = nil, oneOff: Bool = false,
                 dayTitle: String, source: DeviceSource, updatedAt: Date = .now, entries: [ExerciseEntry] = []) {
         self.id = id
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.splitID = splitID
         self.splitDayIndex = splitDayIndex
+        self.splitDayID = splitDayID
+        self.oneOff = oneOff ? true : nil
         self.dayTitle = dayTitle
         self.sourceRaw = source.rawValue
         self.updatedAt = updatedAt
@@ -117,6 +150,10 @@ public final class WorkoutSession {
     public var source: DeviceSource { DeviceSource(rawValue: sourceRaw) ?? .watch }
     public var orderedEntries: [ExerciseEntry] { entries.sorted { $0.order < $1.order } }
     public var isFinished: Bool { endedAt != nil }
+    public var countsInRotation: Bool { oneOff != true }
+    public var rotationItem: RotationHistoryItem {
+        RotationHistoryItem(dayID: splitDayID, dayIndex: splitDayIndex, title: dayTitle, startedAt: startedAt, countsInRotation: countsInRotation)
+    }
 }
 
 @Model
@@ -244,6 +281,8 @@ public final class CardioSession {
     /// Distance read off the treadmill console, entered after an indoor session. Overrides the watch's estimate.
     public var reportedDistanceMeters: Double?
     public var steps: Double?
+    /// JSON `[RoutePoint]` for outdoor sessions. Kept outside the main store row because it can be large.
+    @Attribute(.externalStorage) public var routeData: Data?
     public var updatedAt: Date
 
     public init(id: UUID = UUID(), mode: CardioMode, startedAt: Date = .now, endedAt: Date? = nil, distanceMeters: Double = 0,
@@ -264,6 +303,14 @@ public final class CardioSession {
     public var effectiveDistanceMeters: Double { reportedDistanceMeters ?? distanceMeters }
     /// Seconds per kilometre.
     public var averagePace: Double? { effectiveDistanceMeters > 50 ? duration / (effectiveDistanceMeters / 1000) : nil }
+
+    /// The GPS track, oldest first. Empty for indoor sessions and sessions recorded before routes were kept.
+    public var route: [RoutePoint] {
+        get { RouteMath.decode(routeData) }
+        set { routeData = RouteMath.encode(newValue) }
+    }
+
+    public var hasRoute: Bool { routeData != nil }
 }
 
 // MARK: - Container
@@ -272,7 +319,7 @@ public enum WatchTrackSchema {
     public static let models: [any PersistentModel.Type] = [
         TrainingSplit.self, SplitDay.self, CustomExercise.self,
         WorkoutSession.self, ExerciseEntry.self, SetLog.self, CardioSession.self,
-        BodyMeasurement.self, PersonalRecord.self, ProgressMedia.self,
+        BodyMeasurement.self, PersonalRecord.self, ProgressMedia.self, TapeCheckIn.self,
     ]
 
     public static func makeContainer(inMemory: Bool = false) throws -> ModelContainer {

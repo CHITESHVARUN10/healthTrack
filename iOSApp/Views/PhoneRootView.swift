@@ -142,11 +142,55 @@ struct PageHeading: View {
 }
 
 extension PhoneAppModel {
-    func startPhoneSession(_ day: SplitDay?) -> WorkoutSession {
+    func startPhoneSession(_ day: SplitDay?, oneOff: Bool? = nil) -> WorkoutSession {
+        let skips = oneOff ?? (day.flatMap { d in d.split.map { queries.isOneOff(d, in: $0) } } ?? false)
         let session = writer.startSession(dayTitle: day?.title ?? "Free session", splitID: day?.split?.id,
-                                          dayIndex: day?.index, source: .phone)
+                                          dayIndex: day?.index, dayID: day?.id, oneOff: skips, source: .phone)
         SyncEngine.shared.send(writer.commit(session))
         return session
+    }
+
+    // MARK: Rotation changes (synced to the watch through the split record)
+
+    /// Makes `day` the plan for the day of `date` (today or tomorrow). `justOnce` keeps the rotation where it was.
+    func swapDay(to day: SplitDay, on date: Date = .now, justOnce: Bool) {
+        guard let split = day.split else { return }
+        SyncEngine.shared.send(writer.swap(split, to: day, on: date, justOnce: justOnce))
+    }
+
+    func clearSwap() {
+        guard let split = queries.activeSplit() else { return }
+        SyncEngine.shared.send(writer.clearSwap(split))
+    }
+
+    /// From the start of `date`'s day, run the days in `order`, beginning with its first.
+    func restartRotation(order: [SplitDay], from date: Date) {
+        guard let split = queries.activeSplit() else { return }
+        SyncEngine.shared.send(writer.restart(split, order: order, from: date))
+    }
+
+    func clearRestart() {
+        guard let split = queries.activeSplit() else { return }
+        SyncEngine.shared.send(writer.clearRestart(split))
+    }
+
+    // MARK: Tape measurements
+
+    /// `readings` are in the profile's length unit.
+    @discardableResult
+    func logTape(_ readings: [BodySite: Double], note: String? = nil, date: Date = .now) -> TapeCheckIn {
+        let (checkIn, item) = TapeLog(context: container.mainContext).log(readings, unit: profile.lengthUnit, note: note, date: date)
+        SyncEngine.shared.send(item)
+        return checkIn
+    }
+
+    /// Call after editing a check-in's readings, date or note.
+    func saveTape(_ checkIn: TapeCheckIn) {
+        SyncEngine.shared.send(TapeLog(context: container.mainContext).commit(checkIn))
+    }
+
+    func deleteTape(_ checkIn: TapeCheckIn) {
+        SyncEngine.shared.send(TapeLog(context: container.mainContext).delete(checkIn))
     }
 
     func finishPhoneSession(_ session: WorkoutSession) {

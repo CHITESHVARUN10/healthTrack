@@ -104,6 +104,26 @@ enum DemoData {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date.now)
         if (try? context.fetchCount(FetchDescriptor<PersonalRecord>(predicate: #Predicate { $0.setID != nil }))) == 0 { model.rebuildRecords() }
+        if (try? context.fetchCount(FetchDescriptor<TapeCheckIn>())) == 0 {
+            // Fortnightly tape check-ins: arms, shoulders and chest creeping up, waist coming down.
+            let tape = TapeLog(context: context)
+            for n in 0..<5 {
+                let date = calendar.date(byAdding: .day, value: n * 14 - 63, to: today)!.addingTimeInterval(7.6 * 3600)
+                let g = Double(n)
+                var readings: [BodySite: Double] = [
+                    .neck: 38.6 + g * 0.1, .shoulders: 118.5 + g * 0.6, .chest: 101.2 + g * 0.55,
+                    .upperArmLeft: 37.4 + g * 0.3, .upperArmRight: 37.9 + g * 0.28,
+                    .forearmLeft: 29.6 + g * 0.12, .forearmRight: 30.1 + g * 0.12,
+                    .waist: 84.8 - g * 0.45, .hips: 97.5 - g * 0.15,
+                    .thighLeft: 57.2 + g * 0.3, .thighRight: 57.6 + g * 0.28,
+                    .calfLeft: 37.1 + g * 0.08, .calfRight: 37.4 + g * 0.1,
+                ]
+                // Not every check-in covers everything.
+                if n == 1 { readings[.neck] = nil; readings[.hips] = nil }
+                let (_, item) = tape.log(readings.mapValues { ($0 * 10).rounded() / 10 }, date: date)
+                SyncEngine.shared.send(item)
+            }
+        }
         if (try? context.fetchCount(FetchDescriptor<BodyMeasurement>())) != 0 { return }
         // Weekly weigh-ins: a slow lean gain, plus height once.
         let body = BodyLog(context: context)
@@ -122,6 +142,52 @@ enum DemoData {
             try? model.saveCardio(run)
         }
         model.freshRecords = []
+    }
+
+    private enum DemoRoute {
+        /// A wobbly park loop near Golden Gate Park, lapped until `meters`, with pace that varies by section
+        /// (slower on the climb) and bursts where `intervals` say there were sprints. One point every 3 s.
+        static func loop(meters: Double, seconds: Double, intervals: [CardioInterval], seed: Double) -> [RoutePoint] {
+            let centre = (lat: 37.7694, lon: -122.4862)
+            let radius = 520.0
+            func shape(_ a: Double) -> (x: Double, y: Double) {
+                let r = radius * (1 + 0.2 * sin(3 * a + seed) + 0.07 * sin(7 * a))
+                return (r * cos(a) * 1.5, r * sin(a))
+            }
+            // Arc-length table for one lap.
+            var table: [(a: Double, s: Double)] = [(0, 0)]
+            var prev = shape(0)
+            for i in 1...720 {
+                let a = Double(i) / 720 * 2 * .pi
+                let p = shape(a)
+                table.append((a, table.last!.s + hypot(p.x - prev.x, p.y - prev.y)))
+                prev = p
+            }
+            let lap = table.last!.s
+            func position(_ s: Double) -> (lat: Double, lon: Double, a: Double) {
+                let within = s.truncatingRemainder(dividingBy: lap)
+                let i = max(1, table.firstIndex { $0.s >= within } ?? table.count - 1)
+                let f = (within - table[i - 1].s) / max(table[i].s - table[i - 1].s, 0.001)
+                let a = table[i - 1].a + (table[i].a - table[i - 1].a) * f
+                let p = shape(a)
+                return (centre.lat + p.y / 111_195, centre.lon + p.x / (111_195 * cos(centre.lat * .pi / 180)), a)
+            }
+            let base = meters / seconds
+            var points: [RoutePoint] = []
+            var s = 0.0, t = 0.0
+            while s < meters, t <= seconds * 1.4 {
+                let p = position(s)
+                let sprint = intervals.contains { t >= $0.startOffset && t <= $0.startOffset + $0.duration }
+                // Uphill on the north side of the loop, downhill on the south.
+                var v = base * (1 - 0.16 * sin(p.a) + 0.05 * sin(t / 41 + seed))
+                if sprint { v = max(v * 1.9, 6.2) }
+                points.append(RoutePoint(t: t, lat: (p.lat * 1e6).rounded() / 1e6, lon: (p.lon * 1e6).rounded() / 1e6,
+                                         alt: ((28 + 14 * sin(p.a)) * 10).rounded() / 10, speed: (v * 100).rounded() / 100))
+                t += 3
+                s += v * 3
+            }
+            return points
+        }
     }
 
     private static func sampleMetrics(_ reps: Int, _ strain: Double, _ tracked: Bool, _ profile: AthleteProfile) -> SetMetrics {
@@ -154,6 +220,7 @@ enum DemoData {
         }
         let session = CardioSession(mode: mode, startedAt: start, endedAt: start.addingTimeInterval(seconds),
                                     distanceMeters: distance, intervals: intervals)
+        session.route = DemoRoute.loop(meters: distance, seconds: seconds, intervals: intervals, seed: Double(day * 7 + week))
         session.averageHeartRate = mode == .walk ? 98 : 143
         session.maxHeartRate = mode == .walk ? 115 : 176
         return session

@@ -15,11 +15,11 @@ struct TrainingWeek: View {
             ForEach(-6...0, id: \.self) { offset in
                 let date = calendar.date(byAdding: .day, value: offset, to: .now) ?? .now
                 let session = sessions.first { $0.isFinished && calendar.isDate($0.startedAt, inSameDayAs: date) }
-                let day = session?.splitID == split.id ? split.days.first { $0.index == session?.splitDayIndex } : nil
+                let day = session.flatMap(split.day(for:))
                 let active = offset == 0
                 let target = active ? today : day
                 Button { selected = target?.id } label: {
-                    DayCell(date: date, index: target?.index, today: active)
+                    DayCell(date: date, index: target.flatMap { split.position(of: $0) }, today: active)
                         .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(target == nil)
                     .accessibilityLabel(date.formatted(.dateTime.weekday(.wide).day().month()))

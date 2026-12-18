@@ -22,6 +22,8 @@ public struct SplitRecord: Codable, Hashable, Sendable {
     public var createdAt: Date
     public var updatedAt: Date
     public var days: [Day]
+    /// Optional so records from older versions still decode.
+    public var plan: RotationPlan?
 }
 
 public struct SetRecord: Codable, Hashable, Sendable {
@@ -53,6 +55,8 @@ public struct SessionRecord: Codable, Hashable, Sendable {
     public var endedAt: Date?
     public var splitID: UUID?
     public var splitDayIndex: Int?
+    public var splitDayID: UUID?
+    public var oneOff: Bool?
     public var dayTitle: String
     public var source: DeviceSource
     public var averageHeartRate: Double?
@@ -76,10 +80,11 @@ public struct CardioRecord: Codable, Hashable, Sendable {
     public var reportedDistanceMeters: Double?
     public var steps: Double?
     public var updatedAt: Date
+    public var route: [RoutePoint]?
 }
 
 public struct Tombstone: Codable, Hashable, Sendable {
-    public enum Kind: String, Codable, Sendable { case split, session, cardio, customExercise, measurement, personalRecord }
+    public enum Kind: String, Codable, Sendable { case split, session, cardio, customExercise, measurement, personalRecord, tape }
     public var kind: Kind
     public var id: String
     public var deletedAt: Date
@@ -100,6 +105,7 @@ public enum SyncItem: Codable, Hashable, Sendable {
     case profile(AthleteProfile)
     case measurement(BodyMeasurementRecord)
     case personalRecord(PersonalRecordRecord)
+    case tape(TapeCheckInRecord)
     case delete(Tombstone)
 }
 
@@ -109,14 +115,15 @@ public extension TrainingSplit {
     var record: SplitRecord {
         SplitRecord(id: id, name: name, kind: kind, cycles: cycles, isActive: isActive, createdAt: createdAt, updatedAt: updatedAt,
                     days: orderedDays.map { .init(id: $0.id, index: $0.index, title: $0.title, muscles: $0.muscles,
-                                                  exerciseIDs: $0.exerciseIDs, isRest: $0.isRest) })
+                                                  exerciseIDs: $0.exerciseIDs, isRest: $0.isRest) },
+                    plan: planData == nil ? nil : plan)
     }
 }
 
 public extension WorkoutSession {
     var record: SessionRecord {
         SessionRecord(id: id, startedAt: startedAt, endedAt: endedAt, splitID: splitID, splitDayIndex: splitDayIndex,
-                      dayTitle: dayTitle, source: source, averageHeartRate: averageHeartRate, maxHeartRate: maxHeartRate,
+                      splitDayID: splitDayID, oneOff: oneOff, dayTitle: dayTitle, source: source, averageHeartRate: averageHeartRate, maxHeartRate: maxHeartRate,
                       activeEnergyKcal: activeEnergyKcal, updatedAt: updatedAt,
                       entries: orderedEntries.map { entry in
                           EntryRecord(id: entry.id, order: entry.order, exerciseID: entry.exerciseID, exerciseName: entry.exerciseName,
@@ -135,7 +142,8 @@ public extension CardioSession {
         CardioRecord(id: id, mode: mode, startedAt: startedAt, endedAt: endedAt, distanceMeters: distanceMeters,
                      averageHeartRate: averageHeartRate, maxHeartRate: maxHeartRate, activeEnergyKcal: activeEnergyKcal,
                      intervals: intervals, source: DeviceSource(rawValue: sourceRaw) ?? .watch,
-                     reportedDistanceMeters: reportedDistanceMeters, steps: steps, updatedAt: updatedAt)
+                     reportedDistanceMeters: reportedDistanceMeters, steps: steps, updatedAt: updatedAt,
+                     route: routeData == nil ? nil : RouteMath.thinned(route))
     }
 }
 
@@ -159,6 +167,7 @@ public struct SyncApplier {
         case .profile: changed = false // Profiles live in UserDefaults; the app layer handles them.
         case .measurement(let r): changed = try apply(r)
         case .personalRecord(let r): changed = try apply(r)
+        case .tape(let r): changed = try apply(r)
         case .delete(let t): changed = try apply(t)
         }
         if changed { try context.save() }
@@ -173,6 +182,7 @@ public struct SyncApplier {
         if r.isActive { try deactivateOtherSplits(except: r.id) }
         let split = TrainingSplit(id: r.id, name: r.name, kind: r.kind, cycles: r.cycles, isActive: r.isActive,
                                   createdAt: r.createdAt, updatedAt: r.updatedAt)
+        split.planData = r.plan.flatMap(RotationPlan.encode)
         context.insert(split)
         split.days = r.days.map { SplitDay(id: $0.id, index: $0.index, title: $0.title, muscles: $0.muscles,
                                            exerciseIDs: $0.exerciseIDs, isRest: $0.isRest) }
@@ -185,7 +195,7 @@ public struct SyncApplier {
         if let existing, existing.updatedAt >= r.updatedAt { return false }
         if let existing { context.delete(existing); try context.save() }
         let session = WorkoutSession(id: r.id, startedAt: r.startedAt, endedAt: r.endedAt, splitID: r.splitID,
-                                     splitDayIndex: r.splitDayIndex, dayTitle: r.dayTitle, source: r.source, updatedAt: r.updatedAt)
+                                     splitDayIndex: r.splitDayIndex, splitDayID: r.splitDayID, oneOff: r.oneOff ?? false, dayTitle: r.dayTitle, source: r.source, updatedAt: r.updatedAt)
         session.averageHeartRate = r.averageHeartRate
         session.maxHeartRate = r.maxHeartRate
         session.activeEnergyKcal = r.activeEnergyKcal
@@ -214,6 +224,7 @@ public struct SyncApplier {
         c.activeEnergyKcal = r.activeEnergyKcal
         c.reportedDistanceMeters = r.reportedDistanceMeters
         c.steps = r.steps
+        if let route = r.route { c.route = route }
         context.insert(c)
         return true
     }
@@ -237,6 +248,24 @@ public struct SyncApplier {
                                       weight: r.weight, reps: r.reps, unit: r.unit, achievedAt: r.achievedAt, sessionID: r.sessionID,
                                       setID: r.setID, cardioID: r.cardioID, previousValue: r.previousValue, isManual: r.isManual,
                                       note: r.note, updatedAt: r.updatedAt))
+        return true
+    }
+
+    func apply(_ r: TapeCheckInRecord) throws -> Bool {
+        let id = r.id
+        let existing = try context.fetch(FetchDescriptor<TapeCheckIn>(predicate: #Predicate { $0.id == id })).first
+        if let existing, existing.updatedAt >= r.updatedAt { return false }
+        let readings = r.readings.reduce(into: [BodySite: Double]()) { result, pair in
+            if let site = BodySite(rawValue: pair.key) { result[site] = pair.value }
+        }
+        if let existing {
+            existing.date = r.date
+            existing.readings = readings
+            existing.note = r.note
+            existing.updatedAt = r.updatedAt
+        } else {
+            context.insert(TapeCheckIn(id: r.id, date: r.date, readings: readings, note: r.note, updatedAt: r.updatedAt))
+        }
         return true
     }
 
@@ -281,6 +310,11 @@ public struct SyncApplier {
             let found = try context.fetch(FetchDescriptor<PersonalRecord>(predicate: #Predicate { $0.id == uuid }))
             found.forEach(context.delete)
             return !found.isEmpty
+        case .tape:
+            guard let uuid = UUID(uuidString: t.id) else { return false }
+            let found = try context.fetch(FetchDescriptor<TapeCheckIn>(predicate: #Predicate { $0.id == uuid }))
+            found.forEach(context.delete)
+            return !found.isEmpty
         }
     }
 
@@ -298,6 +332,7 @@ public struct SyncApplier {
         items += try context.fetch(FetchDescriptor<CardioSession>()).map { .cardio($0.record) }
         items += try context.fetch(FetchDescriptor<BodyMeasurement>()).map { .measurement($0.record) }
         items += try context.fetch(FetchDescriptor<PersonalRecord>()).map { .personalRecord($0.record) }
+        items += try context.fetch(FetchDescriptor<TapeCheckIn>()).map { .tape($0.record) }
         return items
     }
 }
