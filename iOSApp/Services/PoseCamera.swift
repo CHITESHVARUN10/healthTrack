@@ -94,6 +94,13 @@ final class PoseCamera: NSObject {
     }
 
     nonisolated private func configure(position: AVCaptureDevice.Position, withAudio: Bool) -> Bool {
+        let ok = applyConfiguration(position: position, withAudio: withAudio)
+        // Start only after the configuration is committed; starting inside begin/commit can raise on device.
+        if ok, !session.isRunning { session.startRunning() }
+        return ok
+    }
+
+    nonisolated private func applyConfiguration(position: AVCaptureDevice.Position, withAudio: Bool) -> Bool {
         session.beginConfiguration()
         defer { session.commitConfiguration() }
         session.sessionPreset = .high
@@ -110,7 +117,6 @@ final class PoseCamera: NSObject {
         if let connection = movieOutput.connection(with: .video), connection.isVideoMirroringSupported {
             connection.isVideoMirrored = position == .front
         }
-        if !session.isRunning { session.startRunning() }
         return true
     }
 

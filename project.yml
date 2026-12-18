@@ -45,7 +45,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIBackgroundModes: [workout-processing, location]
         NSLocationWhenInUseUsageDescription: WatchTrack uses GPS during phone workouts to measure distance, pace and sprints.
-        NSHealthShareUsageDescription: WatchTrack reads heart rate and resting heart rate to measure how hard each set was.
+        NSHealthShareUsageDescription: WatchTrack reads heart rate for effort, steps and distance for activity trends, and weight and height for check-ins.
         NSHealthUpdateUsageDescription: WatchTrack saves your workouts, weigh-ins and height to Health.
         NSCameraUsageDescription: WatchTrack uses the camera for progress photos and lift videos.
         NSMicrophoneUsageDescription: WatchTrack records sound with your lift and progress videos.
@@ -77,7 +77,7 @@ targets:
         WKApplication: true
         WKCompanionAppBundleIdentifier: com.watchtrack.app
         WKBackgroundModes: [workout-processing]
-        NSHealthShareUsageDescription: WatchTrack reads heart rate during sets to measure how hard each set was.
+        NSHealthShareUsageDescription: WatchTrack reads workout metrics to measure effort and distance, and steps for your daily total.
         NSHealthUpdateUsageDescription: WatchTrack saves your strength and cardio workouts to Health.
         NSMotionUsageDescription: WatchTrack reads wrist motion to count reps and notice when a set ends.
         NSLocationWhenInUseUsageDescription: WatchTrack uses GPS to measure distance and pace on walks, runs and sprints.

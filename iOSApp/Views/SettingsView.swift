@@ -22,6 +22,7 @@ struct SettingsView: View {
                         in: 0...600, step: 5)
                 Button(model.queries.activeSplit() == nil ? "Set up split" : "Edit split") { setup = true }
             }
+            ReminderSettings()
             Section {
                 Picker("Birth year", selection: binding(\.birthYear)) {
                     Text("Unset").tag(nil as Int?)

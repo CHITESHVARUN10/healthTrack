@@ -8,11 +8,21 @@ enum DemoData {
     static func mirrorSet(_ live: LiveWorkoutMirror) {
         let pending = PendingSet(setID: UUID(), detectedReps: 10, suggestedWeight: 27.5,
                                  durationSeconds: 29, grind: 47)
-        live.receive(.snapshot(LiveSnapshot(sessionID: UUID(), dayTitle: "Arms", startedAt: .now,
+        var snapshot = LiveSnapshot(sessionID: UUID(), dayTitle: "Arms", startedAt: .now,
                                             phase: .logging, unit: .kg, heartRate: 142,
                                             exerciseID: "barbell-curl", exerciseName: "Barbell curl",
                                             setNumber: 2, liveReps: 10, pending: pending,
-                                            loggedSets: [LoggedSetSummary(reps: 10, weight: 27.5, grind: 43)])))
+                                            loggedSets: [LoggedSetSummary(reps: 10, weight: 27.5, grind: 43)])
+        if Review.isOneOf("liveRest", "liveSet", "choose") {
+            snapshot.pending = nil
+            snapshot.phase = Review.isOneOf("liveRest") ? .resting : Review.isOneOf("liveSet") ? .lifting : .choosingExercise
+            snapshot.plannedExerciseIDs = SplitTemplates.days(for: .broSplit).first?.exerciseIDs ?? []
+            if snapshot.phase == .resting {
+                snapshot.restEndsAt = .now.addingTimeInterval(90)
+                snapshot.lastSetRecords = [.heaviestWeight, .bestEstimatedMax]
+            }
+        }
+        live.receive(.snapshot(snapshot))
     }
     #endif
 
@@ -28,6 +38,7 @@ enum DemoData {
         let stored = (try? context.fetch(FetchDescriptor<WorkoutSession>())) ?? []
         let defaults = UserDefaults.standard
         if let id = defaults.string(forKey: "demoFirstSession"), stored.contains(where: { $0.id.uuidString == id }) {
+            completeDemo(model)
             return "Sample workouts are already in History."
         }
         let days = SplitTemplates.days(for: .broSplit)
@@ -78,6 +89,17 @@ enum DemoData {
                 catch { return "Couldn’t save sample cardio. Check available storage." }
             }
         }
+        completeDemo(model)
+        return "Added eight weeks of lifting, walks, runs, sprints and weigh-ins."
+    }
+
+    private static func completeDemo(_ model: PhoneAppModel) {
+        model.freshRecords = []
+        let context = model.container.mainContext
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date.now)
+        if (try? context.fetchCount(FetchDescriptor<PersonalRecord>(predicate: #Predicate { $0.setID != nil }))) == 0 { model.rebuildRecords() }
+        if (try? context.fetchCount(FetchDescriptor<BodyMeasurement>())) != 0 { return }
         // Weekly weigh-ins: a slow lean gain, plus height once.
         let body = BodyLog(context: context)
         for week in 0..<8 {
@@ -86,8 +108,15 @@ enum DemoData {
                                      heightCm: week == 0 ? 178 : nil, date: date)
             SyncEngine.shared.send(item)
         }
-        model.rebuildRecords()
-        return "Added eight weeks of lifting, walks, runs, sprints and weigh-ins."
+        for week in (0..<5).reversed() {
+            let date = today.addingTimeInterval(-Double(week * 7 + 2) * 86400 + 18 * 3600)
+            let run = CardioSession(mode: .treadmillRun, startedAt: date,
+                endedAt: date.addingTimeInterval(1600 + Double(week * 12)), distanceMeters: 4420 - Double(week * 75))
+            run.reportedDistanceMeters = 4750 - Double(week * 120)
+            run.steps = 5400 - Double(week * 110)
+            try? model.saveCardio(run)
+        }
+        model.freshRecords = []
     }
 
     private static func sampleMetrics(_ reps: Int, _ strain: Double, _ tracked: Bool, _ profile: AthleteProfile) -> SetMetrics {

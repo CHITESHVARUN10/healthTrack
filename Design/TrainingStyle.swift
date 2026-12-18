@@ -43,6 +43,7 @@ struct LiftButton: ButtonStyle {
     @Environment(\.colorScheme) private var mode
     @Environment(\.isEnabled) private var enabled
     @Environment(\.isLuminanceReduced) private var dim
+    @Environment(\.dynamicTypeSize) private var type
     var secondary = false
 
     func makeBody(configuration: Configuration) -> some View {
@@ -51,6 +52,7 @@ struct LiftButton: ButtonStyle {
             .font(.headline)
             .foregroundStyle(muted ? Forge.ink(mode) : mode == .dark ? Forge.iron : Forge.chalk)
             .frame(maxWidth: .infinity, minHeight: 46)
+            .padding(.vertical, type.isAccessibilitySize ? 8 : 0)
             .padding(.horizontal, 4)
             .background(muted ? Forge.ink(mode).opacity(0.11) : Forge.accent(mode),
                         in: RoundedRectangle(cornerRadius: 15, style: .continuous))
@@ -120,7 +122,7 @@ struct RepReadout: View {
                 .contentTransition(.numericText(value: Double(count)))
                 .animation(reduce || dim ? nil : .snappy(duration: 0.18), value: count)
                 .accessibilityLabel("\(count) reps")
-            Sleeve(count: count, selected: count - 1).frame(maxWidth: 170).frame(height: 18)
+            if !dim { Sleeve(count: count, selected: count - 1).frame(maxWidth: 170).frame(height: 18) }
         }
     }
 }

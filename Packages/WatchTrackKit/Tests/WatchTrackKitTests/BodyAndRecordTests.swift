@@ -110,11 +110,14 @@ import Testing
         #expect(Set(outcome.beaten.map(\.kind)) == [.heaviestWeight, .bestEstimatedMax]) // 35×8 = 280 < 300, so no volume record
         #expect(outcome.beaten.first { $0.kind == .heaviestWeight }?.previousValue == 30)
 
+        let heaviestID = keeper.currentRecords(subjectID: curl.id).first { $0.kind == .heaviestWeight }?.id
         let before = try ctx.fetchCount(FetchDescriptor<PersonalRecord>())
         keeper.rebuild()
         let after = try ctx.fetchCount(FetchDescriptor<PersonalRecord>())
         #expect(after == before)
         #expect(keeper.bests(exerciseID: curl.id).heaviestKg == 35)
+        // Ids survive a rebuild, so linked PR videos stay attached.
+        #expect(keeper.currentRecords(subjectID: curl.id).first { $0.kind == .heaviestWeight }?.id == heaviestID)
     }
 
     @Test @MainActor func bodyLogStoresKilograms() throws {

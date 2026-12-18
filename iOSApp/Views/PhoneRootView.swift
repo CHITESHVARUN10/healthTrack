@@ -1,3 +1,4 @@
+import Photos
 import SwiftData
 import SwiftUI
 import WatchTrackKit
@@ -6,6 +7,8 @@ struct PhoneRootView: View {
     @Environment(PhoneAppModel.self) private var model
     @Environment(LiveWorkoutMirror.self) private var live
     @Environment(\.colorScheme) private var mode
+    @Environment(\.scenePhase) private var phase
+    @State private var removal = RecentRemoval()
     @State private var tab = 0
     @State private var todayPath = NavigationPath()
     @State private var setup = false
@@ -27,10 +30,13 @@ struct PhoneRootView: View {
             }
             Tab("Progress", systemImage: "chart.xyaxis.line", value: 1) { ProgressScreen() }
             Tab("History", systemImage: "book.closed", value: 2) { HistoryScreen() }
+            Tab("Body", systemImage: "figure.stand", value: 4) { BodyScreen() }
             Tab("Settings", systemImage: "gearshape", value: 3) {
                 NavigationStack { SettingsView(setup: $setup) }
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { UndoNotice(removal: removal) }
+        .environment(removal)
         .environment(phoneCardio)
         .tint(Forge.accent(mode))
         .sheet(isPresented: $setup, onDismiss: { skipped = true }) {
@@ -42,14 +48,41 @@ struct PhoneRootView: View {
             #if DEBUG
             let args = ProcessInfo.processInfo.arguments
             if args.contains("-demoData") { DemoData.seed(model) }
-            if args.contains("-progress") || args.contains("-exercise") { tab = 1 }
+            if Review.isOneOf("progress", "exercise", "cardio", "steps", "steps30", "records", "manual", "bests", "record", "attach", "picker", "cardioRecords") { tab = 1 }
+            if Review.isOneOf("body", "measurements", "weigh", "photos", "media", "compare", "overlay", "import", "camera", "video") { tab = 4 }
+            if Review.isOneOf("settings") { tab = 3 }
+            if Review.isOneOf("visits", "treadmill") { tab = 2 }
+            #if targetEnvironment(simulator)
+            if args.contains("-sampleLibrary") {
+                Task {
+                    if model.media.access == .unknown { await model.media.requestAccess() }
+                    Review.linkSamples(model)
+                }
+            }
+            #endif
             if args.contains("-history") { tab = 2 }
             if args.contains("-split") || args.contains("-setup") { setup = true }
             #if targetEnvironment(simulator)
-            if args.contains("-liveLog") { DemoData.mirrorSet(live) }
+            if Review.isOneOf("liveLog", "liveRest", "liveSet", "choose") { DemoData.mirrorSet(live) }
             #endif
             #endif
             if !skipped && model.queries.activeSplit() == nil && !live.isLive { setup = true }
+        }
+        .task(id: phase) {
+            if phase == .active {
+                let access = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+                if access != .notDetermined &&
+                    ((access == .limited && model.media.access != .limited) ||
+                     (access == .authorized && model.media.access != .full) ||
+                     ((access == .denied || access == .restricted) && model.media.access != .denied)) {
+                    await model.media.requestAccess()
+                }
+                await model.refreshOnForeground()
+            }
+        }
+        .sensoryFeedback(.success, trigger: model.freshRecords.map(\.id)) { _, ids in !ids.isEmpty }
+        .sensoryFeedback(.success, trigger: live.snapshot?.lastSetRecords) { old, new in
+            old?.isEmpty != false && new?.isEmpty == false
         }
         .onChange(of: live.isLive) {
             if live.isLive { todayPath = NavigationPath(); tab = 0 }
@@ -75,7 +108,7 @@ struct LogPage<Content: View>: View {
                 .padding(.horizontal, 22).padding(.vertical, 14)
         }
         .background(Forge.page(mode))
-        .foregroundStyle(Forge.ink(mode), Forge.ink(mode).opacity(0.75))
+        .foregroundStyle(Forge.ink(mode))
         .scrollDismissesKeyboard(.interactively)
     }
 }
@@ -84,16 +117,15 @@ struct DayHeading: View {
     let title: String
     let index: Int
     let count: Int
-    @Environment(\.colorScheme) private var mode
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize = 56.0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("Day \(index + 1) of \(count)").font(.headline).foregroundStyle(Forge.accent(mode))
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
                     name.fixedSize()
                     Spacer(minLength: 0)
-                    bar.frame(width: 145, height: 78)
+                    bar.frame(width: 150, height: 84)
                 }
                 VStack(alignment: .leading) { name; bar.frame(width: 145, height: 62) }
             }
@@ -101,7 +133,7 @@ struct DayHeading: View {
     }
 
     private var name: some View {
-        Text(title).font(.system(size: 54, weight: .heavy).width(.condensed))
+        Text(title).font(.system(size: min(78, titleSize), weight: .heavy).width(.condensed))
             .lineLimit(3).minimumScaleFactor(0.6)
     }
 
@@ -113,7 +145,7 @@ struct DayHeading: View {
 struct PageHeading: View {
     let title: String
     init(_ title: String) { self.title = title }
-    var body: some View { Text(title).font(.title2.weight(.heavy).width(.condensed)) }
+    var body: some View { Text(title).font(.title2.weight(.heavy).width(.condensed)).accessibilityAddTraits(.isHeader) }
 }
 
 extension PhoneAppModel {
@@ -137,5 +169,28 @@ extension PhoneAppModel {
         let outcome = records.evaluate(cardio: record)
         SyncEngine.shared.send(outcome.sync)
         freshRecords = outcome.beaten
+    }
+}
+
+/// Switch reading order to a single column when Dynamic Type needs the width.
+struct AdaptiveRow<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var size
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        let layout = size.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 10))
+        layout { content() }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// System secondary text can disappear against the chalk background in bright light.
+extension ShapeStyle where Self == Color {
+    static var logSecondary: Color {
+        Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark ? UIColor(white: 0.76, alpha: 1)
+                : UIColor(red: 0.29, green: 0.36, blue: 0.45, alpha: 1)
+        })
     }
 }

@@ -6,6 +6,7 @@ struct WatchRootView: View {
     @Environment(StrengthWorkoutController.self) private var strength
     @Environment(CardioWorkoutController.self) private var cardio
     @State private var busy = false
+    @Environment(\.isLuminanceReduced) private var dim
 
     var body: some View {
         Group {
@@ -29,7 +30,8 @@ struct WatchRootView: View {
                 WatchHome(busy: $busy)
             }
         }
-        .tint(Forge.powder)
+        .tint(dim ? Forge.chalk.opacity(0.6) : Forge.powder)
+        .transaction { if dim { $0.disablesAnimations = true } }
         .alert("Workout update", isPresented: Binding(get: {
             strength.errorMessage != nil || cardio.errorMessage != nil
         }, set: { if !$0 { strength.errorMessage = nil; cardio.errorMessage = nil } })) {
@@ -98,6 +100,7 @@ private struct WatchHome: View {
                             }
                         }
                     }
+                    WatchCheckIn()
                 }.multilineTextAlignment(.center)
             }
         }
@@ -120,23 +123,32 @@ private struct WatchDayList: View {
 }
 
 private struct WatchPicker: View {
+    @State private var search = ""
     @Environment(StrengthWorkoutController.self) private var strength
     @Environment(WatchAppModel.self) private var model
 
     var body: some View {
         NavigationStack {
             List {
-                ForEach(strength.plannedExercises) { exercise in row(exercise) }
-                Section("By muscle") {
-                    ForEach(MuscleGroup.allCases) { muscle in
-                        NavigationLink(muscle.displayName) {
-                            List(model.queries.allExercises().filter { $0.muscle == muscle }) { row($0) }
-                                .navigationTitle(muscle.displayName)
+                if search.isEmpty {
+                    ForEach(strength.plannedExercises) { exercise in row(exercise) }
+                    Section("By muscle") {
+                        ForEach(MuscleGroup.allCases) { muscle in
+                            NavigationLink(muscle.displayName) {
+                                List(model.queries.allExercises().filter { $0.muscle == muscle }) { row($0) }
+                                    .navigationTitle(muscle.displayName)
+                            }
                         }
                     }
+                    WatchEnd()
+                } else {
+                    let matches = model.queries.allExercises().filter { $0.name.localizedCaseInsensitiveContains(search) }
+                    if matches.isEmpty { Text("Try another exercise name.") }
+                    ForEach(matches) { row($0) }
                 }
-                WatchEnd()
-            }.navigationTitle(strength.dayTitle)
+            }
+            .searchable(text: $search, prompt: "Exercise")
+            .navigationTitle(strength.dayTitle)
         }
     }
 
@@ -147,7 +159,7 @@ private struct WatchPicker: View {
                 if strength.completedExerciseIDs.contains(exercise.id) {
                     Image(systemName: "checkmark").foregroundStyle(Forge.powder).accessibilityLabel("Completed")
                 }
-            }.frame(minHeight: 40)
+            }.frame(minHeight: 44)
         }
     }
 }
@@ -174,5 +186,5 @@ struct WatchEnd: View {
 #Preview("Home") {
     let model = WatchAppModel.shared
     WatchRootView().environment(model).environment(model.strength).environment(model.cardio)
-        .modelContainer(model.container)
+        .modelContainer(model.container).frame(width: 205, height: 251)
 }

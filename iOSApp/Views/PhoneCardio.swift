@@ -6,28 +6,32 @@ struct CardioStart: View {
     @Environment(PhoneCardioTracker.self) private var cardio
     @Environment(LiveWorkoutMirror.self) private var live
     @State private var mode: CardioMode?
+    @Environment(\.dismiss) private var dismiss
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            PageHeading("Cardio")
-            HStack {
-                ForEach(CardioMode.allCases) { activity in
-                    Button { mode = activity } label: {
-                        VStack(spacing: 6) {
-                            Image(systemName: activity.symbol)
-                            Text(activity.displayName).font(.subheadline.bold())
-                        }.frame(maxWidth: .infinity, minHeight: 60)
-                    }.buttonStyle(LiftButton(secondary: true))
+        List {
+            ForEach([false, true], id: \.self) { indoor in
+                Section(indoor ? "Treadmill on watch" : "Outdoors") {
+                    ForEach(CardioMode.allCases.filter { $0.isIndoor == indoor }) { activity in
+                        Button { mode = activity } label: {
+                            Label(activity.displayName, systemImage: activity.symbol)
+                                .font(.headline).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        }
+                    }
                 }
             }
         }
+        .navigationTitle("Cardio").navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         .confirmationDialog(mode?.displayName ?? "Cardio", isPresented: Binding(get: { mode != nil }, set: {
             if !$0 { mode = nil }
         }), titleVisibility: .visible, presenting: mode) { activity in
             if !activity.isIndoor {
                 // The phone measures cardio with GPS, which can't follow a treadmill.
-                Button("Start on iPhone") { cardio.start(activity) }
+                Button("Start on iPhone") { dismiss(); cardio.start(activity) }
             }
             Button("Start on watch") {
+                dismiss()
                 Task { await live.startOnWatch(activity) }
             }
         } message: { activity in
@@ -39,16 +43,12 @@ struct CardioStart: View {
 
 struct PhoneCardioView: View {
     @Environment(PhoneCardioTracker.self) private var cardio
-    @Environment(PhoneAppModel.self) private var model
     @State private var finishing = false
-    @State private var distance = ""
-    @State private var saveFailed = false
-    @State private var discard = false
     @Binding var summary: CardioSession?
 
     var body: some View {
         LogPage {
-            HStack {
+            AdaptiveRow {
                 Text(cardio.paused ? "Paused" : cardio.sprinting ? "Sprinting" : "Recording").font(.headline)
                 Spacer()
                 HeartReading(bpm: cardio.heartRate)
@@ -58,36 +58,61 @@ struct PhoneCardioView: View {
                 LabeledContent("Moving time", value: Forge.time(cardio.elapsed(at: time.date)))
             }
             LabeledContent("Pace", value: cardio.speed > 0.3 ? "\(Forge.time(1000 / cardio.speed)) /km" : "–")
-            if !cardio.status.isEmpty { Text(cardio.status).foregroundStyle(.secondary) }
+            if !cardio.status.isEmpty { Text(cardio.status).foregroundStyle(.logSecondary) }
             Button(cardio.paused ? "Resume" : "Pause") { cardio.toggle() }.buttonStyle(LiftButton())
             Button("End workout") {
                 if !cardio.paused { cardio.toggle() }
-                distance = Forge.number(cardio.distance / 1000, digits: 3)
                 finishing = true
             }.buttonStyle(LiftButton(secondary: true))
             SprintRows(intervals: cardio.intervals)
         }
         .navigationTitle(cardio.mode.displayName)
         .sheet(isPresented: $finishing) {
-            NavigationStack {
-                Form {
-                    let km = try? Double(distance, format: .number, lenient: false)
+            FinishCardio(meters: cardio.distance) { summary = $0 }
+        }
+    }
+}
+
+private struct FinishCardio: View {
+    @Environment(PhoneAppModel.self) private var model
+    @Environment(PhoneCardioTracker.self) private var cardio
+    @Environment(\.dismiss) private var dismiss
+    @State private var distance: String
+    @State private var saveFailed = false
+    @State private var discard = false
+    let saved: (CardioSession) -> Void
+
+    init(meters: Double, saved: @escaping (CardioSession) -> Void) {
+        _distance = State(initialValue: Forge.number(meters / 1000, digits: 3))
+        self.saved = saved
+    }
+
+    var body: some View {
+        let km = distance.decimal
+        let valid = (0...1000).contains(km ?? -1)
+        NavigationStack {
+            Form {
+                Section {
                     LabeledContent("Distance in km") {
                         TextField("Distance", text: $distance).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                     }
-                    Button("Save workout") {
-                        guard let km else { return }
-                        do { summary = try cardio.save(model, meters: km * 1000); finishing = false }
-                        catch { saveFailed = true }
-                    }.disabled(!(0...1000).contains(km ?? -1))
-                    Button("Discard workout", role: .destructive) { discard = true }
+                } footer: {
+                    Text(valid ? "Check the distance before saving. You can enter it by hand if GPS missed part of your route."
+                               : "Enter a distance from 0 to 1,000 km.")
                 }
-                .navigationTitle("End workout")
-                .toolbar { Button("Back") { finishing = false } }
-                .alert("Couldn’t save. Check available storage and try again.", isPresented: $saveFailed) { Button("OK") {} }
-                .confirmationDialog("Discard this workout?", isPresented: $discard) {
-                    Button("Discard workout", role: .destructive) { cardio.stop(); finishing = false }
-                }
+                Button("Save workout") {
+                    guard let km, valid else { return }
+                    do {
+                        if let record = try cardio.save(model, meters: km * 1000) { saved(record) }
+                    } catch { saveFailed = true }
+                }.disabled(!valid)
+                Button("Discard workout", role: .destructive) { discard = true }
+            }
+            .navigationTitle("End workout")
+            .toolbar { Button("Back") { dismiss() } }
+            .alert("Couldn’t save. Check available storage and try again.", isPresented: $saveFailed) { Button("OK") {} }
+            .confirmationDialog("Discard this workout?", isPresented: $discard, titleVisibility: .visible) {
+                Button("Discard workout", role: .destructive) { cardio.stop() }
             }
         }
     }

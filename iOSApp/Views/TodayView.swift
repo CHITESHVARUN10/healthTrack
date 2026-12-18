@@ -7,11 +7,13 @@ struct TodayView: View {
     @Environment(LiveWorkoutMirror.self) private var live
     @Environment(PhoneCardioTracker.self) private var cardio
     @Environment(\.colorScheme) private var mode
+    @Environment(\.dynamicTypeSize) private var type
     @Query(filter: #Predicate<TrainingSplit> { $0.isActive }) private var splits: [TrainingSplit]
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
     @Binding var setup: Bool
     @State private var selected: UUID?
     @State private var starting = false
+    @State private var showCardio = false
     @State private var summary: WorkoutSession?
     @State private var cardioSummary: CardioSession?
 
@@ -28,17 +30,16 @@ struct TodayView: View {
                 MirroredWorkout(snapshot: snapshot)
             } else if let open {
                 ManualWorkout(session: open) { summary = $0 }
+            } else if let record = cardioSummary {
+                CardioDetail(record: record).toolbar { Button("Done") { cardioSummary = nil } }
             } else if cardio.startedAt != nil {
                 PhoneCardioView(summary: $cardioSummary)
             } else {
                 LogPage {
                     if let day, let split {
                         DayHeading(title: day.title, index: day.index, count: split.days.count)
-                        if !day.isRest {
-                            Text(day.muscles.map(\.displayName).joined(separator: ", "))
-                                .font(.headline).foregroundStyle(.secondary)
-                                .padding(.top, -14)
-                        }
+                        CyclePicker(split: split, day: day, selection: $selected)
+                            .padding(.top, type.isAccessibilitySize ? 0 : -12)
                     } else {
                         Text(split == nil ? "Free session" : "Split complete")
                             .font(.largeTitle.weight(.heavy).width(.condensed))
@@ -58,20 +59,32 @@ struct TodayView: View {
                                 }.buttonStyle(LiftButton()).disabled(starting)
                             } else {
                                 Text("To start this day on your watch, use Choose day there.")
-                                    .font(.footnote).foregroundStyle(.secondary)
+                                    .font(.footnote).foregroundStyle(.logSecondary)
                             }
-                            Button("Log on iPhone", systemImage: "iphone") {
-                                _ = model.startPhoneSession(day)
-                                selected = nil
-                            }.buttonStyle(LiftButton(secondary: true))
+                            AdaptiveRow {
+                                Button("Log on iPhone", systemImage: "iphone") {
+                                    _ = model.startPhoneSession(day)
+                                    selected = nil
+                                }.buttonStyle(LiftButton(secondary: true))
+                                cardioButton
+                            }
                         }
                     }
+                    if day?.isRest == true { cardioButton }
+                    CheckInPrompt()
                     if let day, !day.isRest, !day.exerciseIDs.isEmpty {
                         plan(day)
                     }
-                    CardioStart()
                 }
-                .navigationTitle("Today")
+                .navigationTitle(Date.now.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)))
+                .navigationBarTitleDisplayMode(.inline)
+                .sheet(isPresented: $showCardio) {
+                    NavigationStack { CardioStart() }
+                        .presentationDetents([.large])
+                }
+                #if DEBUG
+                .onAppear { if Review.isOneOf("activities") { showCardio = true } }
+                #endif
                 .toolbar {
                     if let split {
                         ToolbarItem(placement: .topBarTrailing) {
@@ -87,11 +100,6 @@ struct TodayView: View {
                 }
             }
         }
-        .sheet(item: $cardioSummary) { record in
-            NavigationStack {
-                CardioDetail(record: record).toolbar { Button("Done") { cardioSummary = nil } }
-            }
-        }
         .sheet(item: $summary) { session in
             NavigationStack {
                 SessionDetail(session: session)
@@ -100,12 +108,16 @@ struct TodayView: View {
         }
     }
 
+    private var cardioButton: some View {
+        Button("Cardio", systemImage: "figure.run") { showCardio = true }.buttonStyle(LiftButton(secondary: true))
+    }
+
     private func plan(_ day: SplitDay) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
+            AdaptiveRow {
                 PageHeading("Exercises")
                 Spacer()
-                Text("Last top set").font(.subheadline).foregroundStyle(.secondary)
+                Text("Last top set").font(.subheadline).foregroundStyle(.logSecondary)
             }.padding(.bottom, 8)
             ForEach(day.exerciseIDs, id: \.self) { id in
                 if let exercise = model.queries.exercise(id: id) {
@@ -114,7 +126,7 @@ struct TodayView: View {
                     NavigationLink {
                         ExerciseDetail(exercise: exercise)
                     } label: {
-                        HStack(spacing: 8) {
+                        AdaptiveRow {
                             Text(exercise.name).font(.body.weight(.medium)).multilineTextAlignment(.leading)
                             Spacer()
                             if let best {
@@ -122,7 +134,6 @@ struct TodayView: View {
                                     .font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Forge.accent(mode))
                                     .fixedSize()
                             }
-                            Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.secondary)
                         }.frame(minHeight: 46).contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }
@@ -176,7 +187,7 @@ struct ManualWorkout: View {
 
     var body: some View {
         LogPage {
-            HStack {
+            AdaptiveRow {
                 Text(session.dayTitle).font(.headline)
                 Spacer()
                 Text(session.startedAt, style: .timer).monospacedDigit().multilineTextAlignment(.trailing)
@@ -184,21 +195,22 @@ struct ManualWorkout: View {
             if let exercise {
                 let sets = session.entries.first { $0.exerciseID == exercise.id }?.orderedSets ?? []
                 PageHeading(exercise.name)
+                FreshRecords(subjectID: exercise.id)
                 if let rest {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         HStack {
                             if context.date < rest {
                                 RestClock(end: rest)
                                 Spacer()
-                                Button("Skip rest") { self.rest = nil }
+                                Button("Skip rest") { self.rest = nil }.buttonStyle(.bordered).controlSize(.large)
                             } else { Text("Ready for the next set").font(.headline) }
                         }
                     }
                 }
                 if let timerStart {
-                    HStack { Text("Set \(sets.count + 1)"); Spacer(); Text(timerStart, style: .timer).multilineTextAlignment(.trailing) }
+                    AdaptiveRow { Text("Set \(sets.count + 1)"); Spacer(); Text(timerStart, style: .timer).multilineTextAlignment(.trailing) }
                 } else {
-                    Button("Start set timer", systemImage: "stopwatch") { timerStart = .now; rest = nil }
+                    Button("Start set timer", systemImage: "stopwatch") { timerStart = .now; rest = nil }.buttonStyle(.bordered).controlSize(.large)
                 }
                 editor(for: exercise, sets: sets).id("\(exercise.id)-\(sets.count)")
                 Button("Finish exercise") { self.exercise = nil; rest = nil; timerStart = nil }
@@ -211,9 +223,10 @@ struct ManualWorkout: View {
                 WorkoutChoices(ids: planned + logged.filter { !planned.contains($0) }, completed: logged) { exercise = $0 }
             }
             Button(session.entries.isEmpty ? "Discard workout" : "End workout", role: .destructive) { confirm = true }
+                .buttonStyle(.bordered).controlSize(.large)
         }
         .navigationTitle("Log on iPhone").navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("End workout?", isPresented: $confirm, titleVisibility: .visible) {
+        .confirmationDialog(session.entries.isEmpty ? "Discard this workout?" : "End workout?", isPresented: $confirm, titleVisibility: .visible) {
             if session.entries.isEmpty {
                 Button("Discard workout", role: .destructive) { SyncEngine.shared.send(model.writer.delete(session)) }
             } else {
@@ -238,6 +251,42 @@ struct ManualWorkout: View {
             model.checkRecords(for: set, in: entry, session: session)
             rest = now.addingTimeInterval(Double(model.profile.defaultRestSeconds))
             timerStart = nil
+        }
+    }
+}
+
+private struct CyclePicker: View {
+    @Environment(\.colorScheme) private var mode
+    let split: TrainingSplit
+    let day: SplitDay
+    @Binding var selection: UUID?
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 16) {
+                    ForEach(split.orderedDays) { item in
+                        let active = item.id == day.id
+                        Button { selection = item.id } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Day \(item.index + 1)").font(.caption.weight(.semibold))
+                                Text(item.title).font(.subheadline.weight(active ? .bold : .medium))
+                                    .lineLimit(2).fixedSize(horizontal: true, vertical: true)
+                                Capsule().fill(active ? Forge.accent(mode) : .clear).frame(height: 4)
+                            }
+                            .frame(minWidth: 74, minHeight: 52, alignment: .leading)
+                            .foregroundStyle(active ? Forge.accent(mode) : Forge.ink(mode).opacity(0.76))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).id(item.id)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(active ? .isSelected : [])
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+            .onChange(of: day.id, initial: true) { proxy.scrollTo(day.id, anchor: .center) }
+            .sensoryFeedback(.selection, trigger: day.id)
         }
     }
 }

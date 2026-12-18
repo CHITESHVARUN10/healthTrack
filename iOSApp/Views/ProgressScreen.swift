@@ -9,7 +9,9 @@ struct ProgressScreen: View {
            sort: \WorkoutSession.startedAt) private var sessions: [WorkoutSession]
     @Query(filter: #Predicate<TrainingSplit> { $0.isActive }) private var splits: [TrainingSplit]
     @Query private var custom: [CustomExercise]
-    @State private var cardio = false
+    @State private var section = 0
+    @State private var wall = false
+    @State private var bests = false
     @State private var muscle: MuscleGroup?
     @State private var dayID: UUID?
     @State private var detail: ExerciseDefinition?
@@ -17,19 +19,33 @@ struct ProgressScreen: View {
     var body: some View {
         NavigationStack {
             LogPage {
-                Picker("Training", selection: $cardio) {
-                    Text("Lifting").tag(false)
-                    Text("Cardio").tag(true)
+                Picker("Training", selection: $section) {
+                    Text("Lifting").tag(0)
+                    Text("Cardio").tag(1)
+                    Text("Steps").tag(2)
                 }.pickerStyle(.segmented)
-                if cardio { CardioProgress() } else { exercises }
+                switch section {
+                case 1: CardioProgress()
+                case 2: StepsView()
+                default: exercises
+                }
             }
             .navigationTitle("Progress")
+            .toolbar {
+                Button("Records", systemImage: "trophy") { wall = true }.labelStyle(.titleAndIcon)
+            }
+            .navigationDestination(isPresented: $wall) { RecordsWall() }
+            .navigationDestination(isPresented: $bests) { SubjectRecords(id: "barbell-curl", name: "Barbell curl") }
             .navigationDestination(item: $detail) { ExerciseDetail(exercise: $0) }
             .onAppear {
                 #if DEBUG
-                if ProcessInfo.processInfo.arguments.contains("-exercise"), detail == nil, !opened {
+                if !opened {
                     opened = true
-                    detail = ExerciseCatalog.definition(for: "barbell-curl")
+                    if Review.isOneOf("exercise") { detail = ExerciseCatalog.definition(for: "barbell-curl") }
+                    if Review.isOneOf("cardio") { section = 1 }
+                    if Review.isOneOf("steps", "steps30") { section = 2 }
+                    if Review.isOneOf("records", "manual", "picker", "cardioRecords") { wall = true }
+                    if Review.isOneOf("bests", "record", "attach") { bests = true }
                 }
                 #endif
             }
@@ -47,13 +63,13 @@ struct ProgressScreen: View {
         let matches = (ExerciseCatalog.all + custom.map(\.definition)).filter {
             logged.contains($0.id) && (day?.exerciseIDs.contains($0.id) ?? true) && (muscle == nil || muscle == $0.muscle)
         }
-        HStack {
+        AdaptiveRow {
             Menu {
                 Button("All muscles") { muscle = nil }
                 ForEach(MuscleGroup.allCases) { group in
                     Button(group.displayName) { muscle = group }
                 }
-            } label: { Label(muscle?.displayName ?? "All muscles", systemImage: "chevron.down") }
+            } label: { Label(muscle?.displayName ?? "All muscles", systemImage: "chevron.down").frame(minHeight: 44) }
             Spacer()
             if let split = splits.first {
                 Menu {
@@ -61,19 +77,19 @@ struct ProgressScreen: View {
                     ForEach(split.orderedDays.filter { !$0.isRest }) { item in
                         Button(item.title) { dayID = item.id }
                     }
-                } label: { Label(day?.title ?? "All days", systemImage: "chevron.down") }
+                } label: { Label(day?.title ?? "All days", systemImage: "chevron.down").frame(minHeight: 44) }
             }
-        }.font(.headline)
+        }.font(.headline).frame(minHeight: 44)
         if matches.isEmpty {
             ContentUnavailableView("No lifts here yet", systemImage: "dumbbell",
                                    description: Text(logged.isEmpty ? "Finish a workout in Today to see the first weight for each exercise." : "Try a different muscle or split day."))
         } else {
             VStack(alignment: .leading, spacing: 4) {
-                PageHeading("Top weight")
-                Text("Last 30 days compared with the previous 30")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                PageHeading("Top weight and effort")
+                Text("Last 30 days vs. the previous 30")
+                    .font(.subheadline).foregroundStyle(.logSecondary)
             }
-            LazyVStack(spacing: 24) {
+            LazyVStack(spacing: 21) {
                 ForEach(matches) { exercise in
                     Button { detail = exercise } label: {
                         ExerciseLine(exercise: exercise, records: records, unit: model.profile.unit)
@@ -85,7 +101,6 @@ struct ProgressScreen: View {
 }
 
 private struct ExerciseLine: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var mode
     let exercise: ExerciseDefinition
     let records: [SessionRecord]
@@ -95,40 +110,35 @@ private struct ExerciseLine: View {
         let end = Date.now
         let start = end.addingTimeInterval(-30 * 86400)
         let points = ProgressAnalytics.points(for: exercise.id, in: records, unit: unit)
-            .filter { $0.date >= start.addingTimeInterval(-30 * 86400) }
+            .filter { $0.date >= start.addingTimeInterval(-30 * 86400) && $0.date < end }
         let previous = points.filter { $0.date < start }.map(\.topWeight).max()
         let current = points.filter { $0.date >= start }.map(\.topWeight).max()
         let verdict = ProgressAnalytics.verdict(for: exercise.id, in: records, unit: unit, end: end)
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 4) {
+            AdaptiveRow {
                 Text(exercise.name).font(.headline).multilineTextAlignment(.leading)
-                Text(change(previous, current, verdict.grindChangeAtMatchedWeight))
-                    .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
-            }
-            Spacer(minLength: 0)
-            if points.count > 1 && typeSize <= .xLarge {
-                Chart(points) { point in
-                    LineMark(x: .value("Date", point.date), y: .value("Weight", point.topWeight))
-                        .interpolationMethod(.stepEnd).lineStyle(StrokeStyle(lineWidth: 2.5, lineJoin: .round))
+                Spacer(minLength: 0)
+                if let current {
+                    Text(current > 0 ? "\(Forge.number(current)) \(unit.rawValue)" : "Body weight")
+                        .font(Forge.figure(29)).foregroundStyle(Forge.accent(mode)).fixedSize()
+                        .accessibilityLabel(current > 0 ? "Top weight \(Forge.number(current)) \(unit.rawValue)" : "Body weight")
                 }
-                .chartYScale(domain: .automatic(includesZero: false))
-                .chartXAxis(.hidden).chartYAxis(.hidden)
-                .frame(width: 65, height: 27).foregroundStyle(Forge.accent(mode)).accessibilityHidden(true)
             }
-            Text(current.map { "\(Forge.number($0)) \(unit.rawValue)" } ?? "–")
-                .font(Forge.figure(27)).fixedSize().frame(minWidth: 62, alignment: .trailing)
-            Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.secondary)
+            Text(change(previous, current, verdict.grindChangeAtMatchedWeight))
+                .font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
+                .foregroundStyle(Forge.ink(mode).opacity(0.82))
         }
-        .frame(minHeight: 46).contentShape(Rectangle()).accessibilityElement(children: .combine)
+        .frame(minHeight: 50).contentShape(Rectangle()).accessibilityElement(children: .combine)
     }
 
     private func change(_ old: Double?, _ new: Double?, _ grind: Double?) -> String {
         guard let new else { return "No recent sets" }
-        guard let old else { return "First month" }
-        let delta = new - old
-        let weight = delta == 0 ? "Held steady" : "\(delta > 0 ? "+" : "")\(Forge.number(delta)) \(unit.rawValue)"
-        guard let grind, abs(grind) >= 3 else { return weight }
-        return "\(weight), \(grind < 0 ? "less" : "more") grind"
+        guard let old else { return "No earlier month to compare" }
+        let delta = ((new - old) * 100).rounded() / 100
+        let weight = delta == 0 ? "Same load" : "\(delta > 0 ? "+" : "")\(Forge.number(delta)) \(unit.rawValue)"
+        guard let grind else { return weight + ", no comparable grind scores" }
+        guard abs(grind) >= 3 else { return weight + ", similar effort" }
+        return "\(weight), \(Int(abs(grind).rounded())) points \(grind < 0 ? "less" : "more") grind"
     }
 }
 
@@ -151,10 +161,10 @@ struct ExerciseDetail: View {
                                        description: Text("Log \(exercise.name.lowercased()) in Today to start a comparison."))
             } else {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Last 30 days compared with the previous 30")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                    Text("Last 30 days vs. the previous 30")
+                        .font(.subheadline).foregroundStyle(.logSecondary)
                     if verdict.sentences.isEmpty {
-                        Text("Log this lift in both months to compare strength and effort.")
+                        Text("Log this lift in both 30-day periods to compare strength and effort.")
                     } else {
                         ForEach(verdict.sentences, id: \.self) { sentence in
                             Text(sentence).font(.headline).fixedSize(horizontal: false, vertical: true)
@@ -172,6 +182,11 @@ struct ExerciseDetail: View {
                           note: "How far your pulse fell in the first minute after a set. A bigger drop means faster recovery.")
             }
         }.navigationTitle(exercise.name)
+            .toolbar {
+                NavigationLink { SubjectRecords(id: exercise.id, name: exercise.name) } label: {
+                    Label("Records", systemImage: "trophy")
+                }
+            }
     }
 
     /// Use the same double-step buckets and ten-rep normalization as ProgressAnalytics.
@@ -201,33 +216,34 @@ struct ExerciseDetail: View {
                         Button("\(Forge.number(Double(k) * stride)) \(unit.rawValue)") { selectedBucket = k }
                     }
                 } label: {
-                    Label("Around \(Forge.number(Double(key) * stride)) \(unit.rawValue)", systemImage: "chevron.down")
+                    Label("Around \(Forge.number(Double(key) * stride)) \(unit.rawValue)", systemImage: "chevron.down").frame(minHeight: 44)
                 }
                 TrendPlot(title: "Matched grind", suffix: "pts", data: series[key] ?? [],
                           note: "Grind adjusted to 10 reps at similar weights. Lower means less struggle. The monthly comparison includes every matched weight.")
             } else {
                 PageHeading("Matched grind")
-                Text("Repeat a weight in both months with your watch to compare effort.")
-                    .foregroundStyle(.secondary)
+                Text("Repeat a weight with your watch in both 30-day periods to compare effort.")
+                    .foregroundStyle(.logSecondary)
             }
         }
     }
 }
 
-private struct Sample: Identifiable {
+struct Sample: Identifiable {
     let date: Date
     let value: Double
     var id: Date { date }
     init(_ date: Date, _ value: Double) { self.date = date; self.value = value }
 }
 
-private struct TrendPlot: View {
+struct TrendPlot: View {
     @Environment(\.colorScheme) private var mode
     let title: String
     let suffix: String
     let data: [Sample]
     var note = ""
     var pace = false
+    var corrected: [Date] = []
     @State private var selected: Date?
 
     private var point: Sample? {
@@ -237,21 +253,27 @@ private struct TrendPlot: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .firstTextBaseline) {
+            AdaptiveRow {
                 PageHeading(title)
                 Spacer()
                 if let point {
-                    Text("\(pace ? Forge.time(point.value) : Forge.number(point.value, digits: 1)) \(suffix)")
+                    Text("\(pace ? Forge.time(point.value) : Forge.number(point.value)) \(suffix)")
                         .font(Forge.figure(31)).foregroundStyle(Forge.accent(mode))
                 }
             }
             if let point {
-                Text(point.date.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
+                Text(point.date.formatted(date: .abbreviated, time: .omitted) + (corrected.contains(point.date) ? "  Console distance" : ""))
+                    .font(.subheadline).foregroundStyle(.logSecondary)
                 Chart(data) { sample in
                     LineMark(x: .value("Date", sample.date), y: .value(title, sample.value))
                         .lineStyle(StrokeStyle(lineWidth: 3, lineJoin: .round))
-                    PointMark(x: .value("Date", sample.date), y: .value(title, sample.value))
-                        .symbolSize(32)
+                    if corrected.contains(sample.date) {
+                        PointMark(x: .value("Date", sample.date), y: .value(title, sample.value))
+                            .symbol(.square).symbolSize(100)
+                    } else {
+                        PointMark(x: .value("Date", sample.date), y: .value(title, sample.value))
+                            .symbolSize(32)
+                    }
                     if point.date == sample.date {
                         PointMark(x: .value("Date", sample.date), y: .value(title, sample.value))
                             .symbolSize(90).foregroundStyle(Forge.saffron)
@@ -277,11 +299,12 @@ private struct TrendPlot: View {
                     }
                 }
                 .chartXSelection(value: $selected)
+                .accessibilityChartDescriptor(SeriesDescription(title: title, unit: suffix, data: data, pace: pace, corrected: corrected))
                 .foregroundStyle(Forge.accent(mode)).frame(height: 142)
             } else {
-                Text("No readings yet. Record another workout with your watch.").foregroundStyle(.secondary)
+                Text("No readings yet. Record another workout with your watch.").foregroundStyle(.logSecondary)
             }
-            if !note.isEmpty { Text(note).font(.subheadline).foregroundStyle(.secondary) }
+            if !note.isEmpty { Text(note).font(.subheadline).foregroundStyle(.logSecondary) }
         }.padding(.vertical, 4)
     }
 }
@@ -292,14 +315,29 @@ private struct CardioProgress: View {
 
     var body: some View {
         let rows = sessions.filter { $0.mode == mode && $0.endedAt != nil }
-        Picker("Activity", selection: $mode) {
-            ForEach(CardioMode.allCases) { Text($0.displayName).tag($0) }
-        }.pickerStyle(.segmented)
+        AdaptiveRow {
+            Menu {
+                Picker("Activity", selection: $mode) {
+                    ForEach(CardioMode.allCases) { Text($0.displayName).tag($0) }
+                }
+            } label: {
+                Label(mode.displayName, systemImage: "chevron.down").font(.headline).frame(minHeight: 44)
+            }
+            Spacer()
+            NavigationLink { SubjectRecords(id: "cardio-\(mode.rawValue)", name: mode.displayName) } label: {
+                Text("View records").foregroundStyle(.tint).frame(minHeight: 44)
+            }
+        }
+        #if DEBUG
+        .onAppear { if Review.isOneOf("cardio") { mode = .treadmillRun } }
+        #endif
         if rows.isEmpty {
             ContentUnavailableView("No \(mode.displayName.lowercased()) logged", systemImage: mode.symbol,
                                    description: Text("Start cardio in Today to trace distance and speed."))
         } else {
-            TrendPlot(title: "Distance", suffix: "km", data: rows.map { Sample($0.startedAt, $0.effectiveDistanceMeters / 1000) })
+            let corrected = rows.filter { $0.reportedDistanceMeters != nil }.map(\.startedAt)
+            TrendPlot(title: "Distance", suffix: "km", data: rows.map { Sample($0.startedAt, $0.effectiveDistanceMeters / 1000) },
+                      note: corrected.isEmpty ? "" : "Squares mark distances entered from the treadmill.", corrected: corrected)
             TrendPlot(title: "Average pace", suffix: "/km",
                       data: rows.compactMap { row in row.averagePace.map { Sample(row.startedAt, $0) } }, pace: true)
             if mode.detectsSprints {

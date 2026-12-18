@@ -23,7 +23,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>WatchTrack uses the camera for progress photos and lift videos.</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>WatchTrack reads heart rate and resting heart rate to measure how hard each set was.</string>
+	<string>WatchTrack reads heart rate for effort, steps and distance for activity trends, and weight and height for check-ins.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>WatchTrack saves your workouts, weigh-ins and height to Health.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

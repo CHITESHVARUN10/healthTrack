@@ -180,9 +180,14 @@ public struct RecordKeeper {
     /// sessions, or edited sets. Manual records are kept. Returns sync items for the new state.
     @discardableResult
     public func rebuild() -> [SyncItem] {
-        var sync: [SyncItem] = []
+        // Remember each old record's id by what it records, so a record that survives the replay keeps
+        // its id and anything linked to it (e.g. a PR video) stays attached.
+        func key(_ r: PersonalRecord) -> String {
+            "\(r.kindRaw)|\(r.subjectID)|\(r.setID?.uuidString ?? "")|\(r.cardioID?.uuidString ?? "")"
+        }
+        var oldIDs: [String: UUID] = [:]
         for row in (try? context.fetch(FetchDescriptor<PersonalRecord>(predicate: #Predicate { !$0.isManual }))) ?? [] {
-            sync.append(.delete(Tombstone(kind: .personalRecord, id: row.id.uuidString)))
+            oldIDs[key(row)] = row.id
             context.delete(row)
         }
         try? context.save()
@@ -198,10 +203,26 @@ public struct RecordKeeper {
         for (_, event) in events.sorted(by: { $0.0 < $1.0 }) {
             switch event {
             case .set(let set, let entry, let sessionID):
-                sync += evaluate(set: set, exerciseID: entry.exerciseID, exerciseName: entry.exerciseName, sessionID: sessionID).sync
+                _ = evaluate(set: set, exerciseID: entry.exerciseID, exerciseName: entry.exerciseName, sessionID: sessionID)
             case .cardio(let cardio):
-                sync += evaluate(cardio: cardio).sync
+                _ = evaluate(cardio: cardio)
             }
+        }
+        var sync: [SyncItem] = []
+        var kept = Set<UUID>()
+        for row in (try? context.fetch(FetchDescriptor<PersonalRecord>(predicate: #Predicate { !$0.isManual }))) ?? [] {
+            if let old = oldIDs[key(row)] {
+                row.id = old
+                kept.insert(old)
+            }
+            row.updatedAt = .now
+        }
+        try? context.save()
+        for old in Set(oldIDs.values).subtracting(kept) {
+            sync.append(.delete(Tombstone(kind: .personalRecord, id: old.uuidString)))
+        }
+        for row in (try? context.fetch(FetchDescriptor<PersonalRecord>(predicate: #Predicate { !$0.isManual }))) ?? [] {
+            sync.append(.personalRecord(row.record))
         }
         return sync
     }

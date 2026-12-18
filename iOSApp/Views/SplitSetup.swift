@@ -21,15 +21,14 @@ struct SplitSetup: View {
                         NavigationLink {
                             SplitEditor(kind: kind, existing: nil, done: { dismiss() }, replace: nil)
                         } label: {
-                            HStack(spacing: 16) {
+                            AdaptiveRow {
                                 Sleeve(count: days.count, selected: 0).frame(width: 67, height: 36)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(kind.displayName).font(.headline)
                                     Text(kind == .custom ? "Begin with one empty day" : days.map(\.title).joined(separator: ", "))
-                                        .font(.subheadline).foregroundStyle(.secondary)
+                                        .font(.subheadline).foregroundStyle(.logSecondary)
                                 }
                                 Spacer()
-                                Image(systemName: "chevron.right").foregroundStyle(Forge.accent(mode))
                             }.frame(minHeight: 56)
                         }.buttonStyle(.plain)
                     }
@@ -58,6 +57,16 @@ private struct SplitEditor: View {
     @State private var cycles: Bool
     @State private var name: String
     @State private var editing = EditMode.inactive
+    @State private var removal = RecentRemoval()
+    @State private var confirmSave = false
+
+    private var dropsTraining: Bool {
+        guard let existing else { return false }
+        return existing.days.contains { old in
+            guard let draft = days.first(where: { $0.id == old.id }) else { return true }
+            return !old.exerciseIDs.isEmpty && (draft.isRest || !Set(old.exerciseIDs).isSubset(of: draft.exerciseIDs))
+        }
+    }
 
     init(kind: SplitKind, existing: TrainingSplit?, done: @escaping () -> Void, replace: (() -> Void)?) {
         self.kind = kind
@@ -74,7 +83,7 @@ private struct SplitEditor: View {
     var body: some View {
         List {
             Section {
-                HStack {
+                AdaptiveRow {
                     TextField("Split name", text: $name).font(.title2.bold().width(.condensed))
                     Sleeve(count: days.count, selected: 0).frame(width: 88, height: 45)
                 }
@@ -92,12 +101,18 @@ private struct SplitEditor: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(day.title).font(.headline)
                                 Text(day.isRest ? "Rest day" : "\(day.exerciseIDs.count) exercises")
-                                    .font(.subheadline).foregroundStyle(.secondary)
+                                    .font(.subheadline).foregroundStyle(.logSecondary)
                             }
                         }.padding(.vertical, 5)
                     }
                 }.onMove { days.move(fromOffsets: $0, toOffset: $1) }
-                    .onDelete { days.remove(atOffsets: $0) }
+                    .onDelete { offsets in
+                        let removed = offsets.map { ($0, days[$0]) }
+                        days.remove(atOffsets: offsets)
+                        removal.remember("Day removed") {
+                            for (index, day) in removed { days.insert(day, at: min(index, days.count)) }
+                        }
+                    }
             } header: {
                 HStack {
                     Text("Training order")
@@ -118,6 +133,10 @@ private struct SplitEditor: View {
             }
         }
         .environment(\.editMode, $editing)
+        .safeAreaInset(edge: .bottom) { UndoNotice(removal: removal) }
+        .confirmationDialog("Remove days or exercises from this split?", isPresented: $confirmSave, titleVisibility: .visible) {
+            Button("Save changes", role: .destructive, action: save)
+        } message: { Text("Past workouts will stay in History.") }
         .navigationTitle(existing == nil ? "Set up split" : "Edit split")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -125,7 +144,7 @@ private struct SplitEditor: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: done) }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save", action: save)
+                Button("Save") { if dropsTraining { confirmSave = true } else { save() } }
                     .disabled(name.trimmed.isEmpty || !days.contains { !$0.isRest } || days.contains { $0.title.trimmed.isEmpty })
             }
         }
@@ -165,6 +184,7 @@ private struct SplitEditor: View {
 private struct DayEditor: View {
     @Environment(PhoneAppModel.self) private var model
     @Binding var day: SplitDayDraft
+    @State private var removal = RecentRemoval()
     @State private var picking = false
 
     var body: some View {
@@ -176,7 +196,15 @@ private struct DayEditor: View {
                     ForEach(day.exerciseIDs, id: \.self) { id in
                         Text(model.queries.exercise(id: id)?.name ?? id)
                     }
-                    .onDelete { day.exerciseIDs.remove(atOffsets: $0) }
+                    .onDelete { offsets in
+                        let removed = offsets.map { ($0, day.exerciseIDs[$0]) }
+                        day.exerciseIDs.remove(atOffsets: offsets)
+                        removal.remember("Exercise removed") {
+                            for (index, id) in removed where !day.exerciseIDs.contains(id) {
+                                day.exerciseIDs.insert(id, at: min(index, day.exerciseIDs.count))
+                            }
+                        }
+                    }
                     .onMove { day.exerciseIDs.move(fromOffsets: $0, toOffset: $1) }
                     Button("Add exercise", systemImage: "plus") { picking = true }
                 }
@@ -189,6 +217,7 @@ private struct DayEditor: View {
                 }
             }
         }
+        .safeAreaInset(edge: .bottom) { UndoNotice(removal: removal) }
         .navigationTitle("Edit day")
         .toolbar { EditButton() }
         .sheet(isPresented: $picking) {
@@ -280,7 +309,7 @@ private struct CustomExerciseForm: View {
                 Text("Choose stationary to enter reps by hand. The watch only counts movement on the arm wearing it.")
             }
         }
-        .navigationTitle("Create exercise")
+        .navigationTitle("Create exercise").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             Button("Save") {
                 let exercise = ExerciseDefinition(id: "custom-\(UUID().uuidString)", name: name.trimmed, muscle: muscle,
