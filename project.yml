@@ -26,9 +26,12 @@ targets:
     sources:
       - path: iOSApp
       - path: Design
+      - path: Shared
     dependencies:
       - package: WatchTrackKit
       - target: WatchTrackWatch
+        embed: true
+      - target: WatchTrackLive
         embed: true
     entitlements:
       path: iOSApp/Resources/WatchTrack.entitlements
@@ -45,6 +48,8 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIBackgroundModes: [workout-processing, location]
+        NSSupportsLiveActivities: true
+        NSSupportsLiveActivitiesFrequentUpdates: true
         NSLocationWhenInUseUsageDescription: WatchTrack uses GPS during phone workouts to measure distance, pace and sprints.
         NSHealthShareUsageDescription: WatchTrack reads heart rate for effort, steps and distance for activity trends, and weight and height for check-ins.
         NSHealthUpdateUsageDescription: WatchTrack saves your workouts, weigh-ins and height to Health.
@@ -89,3 +94,27 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: "4"
+  WatchTrackLive:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: LiveActivity
+      - path: Design
+      - path: Shared
+    dependencies:
+      - package: WatchTrackKit
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+      - sdk: ActivityKit.framework
+    info:
+      path: LiveActivity/Info.plist
+      properties:
+        CFBundleDisplayName: WatchTrack Live
+        UIAppFonts: [BigShouldersDisplay.ttf, Unbounded.ttf, BricolageGrotesque.ttf, Doto.ttf, BarlowSemiCondensed.ttf]
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.watchtrack.app.live
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES

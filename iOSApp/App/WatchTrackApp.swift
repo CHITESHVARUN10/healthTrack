@@ -15,6 +15,20 @@ struct WatchTrackApp: App {
 
     var body: some Scene {
         WindowGroup {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-liveReview") {
+                LiveReview(theme: theme.id)
+            } else {
+                root
+            }
+            #else
+            root
+            #endif
+        }
+        .modelContainer(model.container)
+    }
+
+    private var root: some View {
             PhoneRootView()
                 .environment(\.trainingTheme, theme)
                 .preferredColorScheme(theme.scheme)
@@ -22,8 +36,6 @@ struct WatchTrackApp: App {
                 .environment(model.live)
                 .environment(model.body)
                 .environment(model.media)
-        }
-        .modelContainer(model.container)
     }
 }
 
@@ -80,6 +92,7 @@ final class PhoneAppModel {
 
     /// Run on launch and when returning to the foreground.
     func refreshOnForeground() async {
+        live.refreshActivity()
         await body.refresh(profile: profile)
         media.reconcile()
     }
@@ -91,6 +104,7 @@ final class PhoneAppModel {
         p.updatedAt = .now
         profile = p
         SyncEngine.shared.send(.profile(p))
+        live.activities.retheme(p.theme)
     }
 
     /// Pulls resting heart rate and age from Health.

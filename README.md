@@ -189,3 +189,13 @@ To add a theme:
 The compiler flags every switch you miss.
 
 Debug builds accept `-reviewTheme <id>` to force a theme, for example `-reviewTheme wallTimer`.
+
+## Live Activity
+
+While a workout runs on the watch, the iPhone shows a Live Activity on the lock screen and in the Dynamic Island. It shows the exercise and set, live reps, a rest countdown with a draining bar, heart rate, the last few sets, and a "best" badge when a set beats a record. It's drawn in the theme chosen in Settings.
+
+- **Files:** `Shared/WorkoutActivity.swift` holds the attributes and state, and maps a `LiveSnapshot` to activity state. `Shared/WorkoutActivityViews.swift` holds the views. `LiveActivity/` is the widget extension (`WatchTrackLive`). `iOSApp/Live/LiveActivityController.swift` starts, updates and ends the activity from watch snapshots.
+- **Updates:** rep and phase changes go out immediately; heart-rate-only changes are sent at most every 5 s. The rest countdown uses system timer text, so it ticks without updates. If the watch goes quiet, iOS marks the card stale.
+- **Limit:** iOS only lets an app *start* a Live Activity from the foreground, and there is no push server. The card therefore appears when you use Start on watch from the iPhone, or the first time you open the app during a watch workout. After that it updates in the background and ends with the workout. It stays on the lock screen for 5 minutes after the workout ends.
+- **Debug:** `-liveReview -reviewTheme <id>` draws every layout in-app (`docs/screenshots/live/`). Add `-liveActivity` to also start a sample activity.
+

@@ -19,6 +19,8 @@ final class LiveWorkoutMirror: NSObject {
 
     private var mirrored: HKWorkoutSession?
     private let health = HealthService.shared
+    /// Lock screen and Dynamic Island card for the running workout.
+    @ObservationIgnored let activities = LiveActivityController()
 
     /// Must be called at launch, before the app finishes launching, so background wake-ups are not missed.
     func install() {
@@ -32,12 +34,21 @@ final class LiveWorkoutMirror: NSObject {
         case .snapshot(let snap):
             snapshot = snap
             lastUpdate = .now
+            activities.apply(snap, profile: AthleteProfile.load())
         case .ended(let id):
             if snapshot?.sessionID == id { snapshot = nil }
             mirrored = nil
+            activities.end(sessionID: id)
         case .command:
             break
         }
+    }
+
+    /// Called when the app comes to the foreground. iOS only lets a Live Activity start from the foreground,
+    /// so this is when a workout begun on the watch gets its lock screen card.
+    func refreshActivity() {
+        guard let snapshot, isLive else { return }
+        activities.apply(snapshot, profile: AthleteProfile.load())
     }
 
     /// Sends a command to the watch.

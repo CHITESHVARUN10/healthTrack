@@ -34,6 +34,10 @@
 	<string>WatchTrack saves progress photos and videos to a WatchTrack album in Photos.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>WatchTrack shows your progress photos and videos from your library.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
+	<true/>
 	<key>UIAppFonts</key>
 	<array>
 		<string>BigShouldersDisplay.ttf</string>
