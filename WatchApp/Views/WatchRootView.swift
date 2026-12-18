@@ -67,147 +67,269 @@ struct WatchRootView: View {
 
 private struct WatchHome: View {
     @Environment(WatchAppModel.self) private var model
+    @Environment(\.scenePhase) private var phase
     @Query(filter: #Predicate<TrainingSplit> { $0.isActive }) private var splits: [TrainingSplit]
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
+    @Query(sort: \CardioSession.startedAt, order: .reverse) private var runs: [CardioSession]
     @Binding var busy: Bool
     @State private var selection: UUID?
     @State private var free = false
+    @State private var steps: Double?
 
     var body: some View {
         let split = splits.first
         let day = free ? nil : split?.days.first { $0.id == selection } ?? split.flatMap(model.queries.suggestedDay)
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: WatchTheme.gap) {
-                    if let split {
-                        NavigationLink {
-                            WatchDayList(split: split) { day in
-                                selection = day?.id
-                                free = day == nil
-                            }
-                        } label: {
-                            if let day {
-                                WristDay(title: day.title, index: day.index, count: split.days.count)
-                            } else {
-                                Label("Choose day", systemImage: "calendar").frame(minHeight: WatchTheme.touch)
-                            }
-                        }.buttonStyle(.plain)
-                    } else {
-                        Text("Free session").wristFigure(WatchTheme.day)
-                        Text("Set up your split on iPhone.").font(WatchTheme.note).foregroundStyle(WatchTheme.detail)
-                    }
-                    Button(day?.isRest == true ? "Mark rest day" : day == nil ? "Start free session" : "Start") {
-                        if let day, day.isRest {
-                            let writer = SessionWriter(context: model.container.mainContext)
-                            let session = writer.startSession(dayTitle: day.title, splitID: split?.id, dayIndex: day.index, source: .watch)
-                            writer.finish(session)
-                            SyncEngine.shared.send(writer.commit(session))
-                            selection = nil
-                        } else {
-                            busy = true
-                            Task {
-                                await model.strength.start(day: day, split: day == nil ? nil : split)
-                                busy = false
-                            }
-                        }
-                    }.buttonStyle(WristButton()).wristPrimary()
-                    WatchCheckIn {
-                        NavigationLink {
-                            List(CardioMode.allCases) { mode in
-                                Button {
-                                    busy = true
-                                    Task {
-                                        await model.cardio.start(mode: mode)
-                                        busy = false
-                                    }
-                                } label: {
-                                    Label(mode.displayName, systemImage: mode.symbol).font(WatchTheme.reading)
-                                        .frame(minHeight: WatchTheme.touch)
-                                }
-                            }.navigationTitle("Cardio")
-                        } label: {
-                            Text("Cardio")
-                        }.buttonStyle(WristButton(role: .secondary))
-                    }
-                }.padding(.horizontal, WatchTheme.inset).multilineTextAlignment(.center)
+        let last = sessions.first {
+            $0.isFinished && $0.splitID == day?.split?.id && $0.splitDayIndex == day?.index && !$0.entries.isEmpty
+        }
+        let names = (day?.exerciseIDs ?? []).compactMap { model.queries.exercise(id: $0)?.name }
+        let data = TodayPlan(title: day?.title, index: day?.index, days: split?.days.count ?? 0,
+                             isRest: day?.isRest ?? false, exercises: names,
+                             previousSets: last?.entries.reduce(0) { $0 + $1.sets.count },
+                             steps: steps.map(Int.init), week: week)
+        Dashboard(plan: data) {
+            if let day, day.isRest {
+                let writer = SessionWriter(context: model.container.mainContext)
+                let session = writer.startSession(dayTitle: day.title, splitID: split?.id, dayIndex: day.index, source: .watch)
+                writer.finish(session)
+                SyncEngine.shared.send(writer.commit(session))
+                selection = nil
+                Haptics.saved()
+            } else {
+                busy = true
+                Task {
+                    await model.strength.start(day: day, split: day == nil ? nil : split)
+                    busy = false
+                }
+            }
+        } days: {
+            if let split {
+                DayBrowser(items: split.orderedDays.map { ($0.title, $0.isRest ? "Rest" : "\($0.exerciseIDs.count) exercises") },
+                           current: day?.index) { chosen in
+                    selection = chosen.flatMap { index in split.orderedDays.first { $0.index == index }?.id }
+                    free = chosen == nil
+                }
+            }
+        } cardio: {
+            CardioBrowser { mode in
+                busy = true
+                Task { await model.cardio.start(mode: mode); busy = false }
             }
         }
-        .onChange(of: sessions.first?.endedAt) { selection = nil; free = false }
+        .task(id: phase) {
+            if phase == .active {
+                steps = await HealthService.shared.steps(from: Calendar.current.startOfDay(for: .now), to: .now)
+            }
+        }
+    }
+
+    private var week: [Bool] {
+        let cal = Calendar.current
+        guard let start = cal.dateInterval(of: .weekOfYear, for: .now)?.start else { return [] }
+        let lifts = sessions.prefix { $0.startedAt >= start }.filter { $0.isFinished && !$0.entries.isEmpty }.map(\.startedAt)
+        let cardio = runs.prefix { $0.startedAt >= start }.filter { $0.endedAt != nil }.map(\.startedAt)
+        let trained = Set((lifts + cardio).map { cal.startOfDay(for: $0) })
+        return (0..<7).map { cal.date(byAdding: .day, value: $0, to: start).map(trained.contains) ?? false }
     }
 }
 
-private struct WatchDayList: View {
-    @Environment(\.dismiss) private var dismiss
-    let split: TrainingSplit
-    let choose: (SplitDay?) -> Void
+struct TodayPlan {
+    var title: String?
+    var index: Int?
+    var days = 0
+    var isRest = false
+    var exercises: [String] = []
+    var previousSets: Int?
+    var steps: Int?
+    var week: [Bool]
+}
+
+struct Dashboard<Days: View, Cardio: View>: View {
+    @Environment(\.trainingTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var type
+    let plan: TodayPlan
+    let start: () -> Void
+    @ViewBuilder let days: () -> Days
+    @ViewBuilder let cardio: () -> Cardio
+    @State private var choosing = false
+    @State private var running = false
+
     var body: some View {
-        List {
-            ForEach(split.orderedDays) { day in
-                Button("\(day.index + 1). \(day.title)") { choose(day); dismiss() }.frame(minHeight: WatchTheme.touch)
+        NavigationStack {
+            WatchColumn {
+                HStack(spacing: W.gap) {
+                    VStack(alignment: .leading, spacing: W.flush) {
+                        if let index = plan.index {
+                            Text("Day \(index + 1) of \(plan.days)").glance(W.note).foregroundStyle(theme.action)
+                        } else {
+                            Text("Today").glance(W.note).foregroundStyle(theme.action)
+                        }
+                        Text(plan.title ?? "Strength").font(theme.heading(type.isAccessibilitySize ? W.minor : W.heading))
+                            .minimumScaleFactor(W.figureScale)
+                            .lineLimit((plan.title ?? "").count > 10 ? 2 : 1).multilineTextAlignment(.leading)
+                            .displayInk()
+                    }
+                    Spacer(minLength: W.flush)
+                    Button(action: start) {
+                        VStack(spacing: W.tight) {
+                            Image(systemName: plan.isRest ? "checkmark" : "play.fill").font(W.title)
+                            Text(plan.isRest ? "Mark" : "Start").fitLine(W.label).padding(.horizontal, W.gap)
+                        }
+                        .frame(width: W.badge, height: W.badge).foregroundStyle(W.field)
+                        .background(theme.plate, in: Circle())
+                    }.handGestureShortcut(.primaryAction).accessibilityLabel(plan.isRest ? "Mark rest day" : "Start workout")
+                }
+                VStack(alignment: .leading, spacing: W.tight) {
+                    if let first = plan.exercises.first {
+                        Text(plan.exercises.count == 1 ? first : "\(first) +\(plan.exercises.count - 1)")
+                            .glance().accessibilityLabel(plan.exercises.joined(separator: ", "))
+                    } else if plan.isRest {
+                        Text("Rest day").font(W.reading)
+                    } else {
+                        Text("Pick lifts as you go").glance(W.reading)
+                    }
+                    if let sets = plan.previousSets {
+                        Text("\(sets) sets last time").glance(W.note).foregroundStyle(W.detail)
+                    }
+                }
+                HStack(alignment: .bottom, spacing: W.space) {
+                    VStack(alignment: .leading, spacing: W.tight) {
+                        Text("This week").fitLine(W.note).foregroundStyle(W.detail)
+                        ScaleTrack(mode: .week, values: plan.week).frame(height: W.trace)
+                    }.accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(plan.week.filter { $0 }.count) days trained this week")
+                    VStack(alignment: .leading, spacing: W.flush) {
+                        Text("Steps").glance(W.note).foregroundStyle(W.detail)
+                        Text(plan.steps?.formatted() ?? "–").fitLine(W.title).monospacedDigit()
+                    }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
+                }.padding(.vertical, type.isAccessibilitySize ? W.flush : W.gap)
+                if !plan.exercises.isEmpty {
+                    Text("Planned exercises").font(W.title).foregroundStyle(theme.action).padding(.top, W.badge)
+                    ForEach(plan.exercises.indices, id: \.self) { i in
+                        Text(plan.exercises[i]).font(W.reading).padding(.vertical, W.gap)
+                    }
+                }
             }
-            Button("Free session") { choose(nil); dismiss() }.frame(minHeight: WatchTheme.touch)
-        }.navigationTitle("Choose day")
+            .toolbar {
+                if plan.days > 0 {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Days") { choosing = true }.tint(W.surface).accessibilityLabel("Change day")
+                    }
+                }
+                ToolbarItem(placement: plan.days > 0 ? .topBarTrailing : .topBarLeading) {
+                    Button("Cardio") { running = true }.tint(W.surface)
+                }
+            }
+            .navigationDestination(isPresented: $choosing, destination: days)
+            .navigationDestination(isPresented: $running, destination: cardio)
+        }
+    }
+}
+
+struct DayBrowser: View {
+    @Environment(\.dismiss) private var dismiss
+    let items: [(String, String)]
+    let current: Int?
+    let choose: (Int?) -> Void
+    var body: some View {
+        WatchColumn {
+            ForEach(items.indices, id: \.self) { i in
+                Button { choose(i); dismiss() } label: {
+                    IndexRow(title: items[i].0, detail: items[i].1, number: i + 1, selected: i == current)
+                }
+            }
+            Button { choose(nil); dismiss() } label: {
+                IndexRow(title: "Free session", symbol: "plus", selected: current == nil)
+            }
+        }.navigationTitle("Change day")
+    }
+}
+
+struct CardioBrowser: View {
+    var modes = CardioMode.allCases
+    let start: (CardioMode) -> Void
+
+    var body: some View {
+        WatchColumn {
+            ForEach(modes) { mode in
+                Button { start(mode) } label: {
+                    IndexRow(title: mode.displayName, detail: mode.isIndoor ? "Stride estimate" :
+                                mode == .sprintIntervals ? "Auto intervals" : "GPS", symbol: mode.symbol)
+                }
+            }
+        }.navigationTitle("Cardio")
     }
 }
 
 private struct WatchPicker: View {
-    @State private var search = ""
     @Environment(StrengthWorkoutController.self) private var strength
     @Environment(WatchAppModel.self) private var model
 
     var body: some View {
-        let exercises = model.queries.allExercises()
-        let groups = Dictionary(grouping: exercises, by: \.muscle)
-        NavigationStack {
-            List {
-                if search.isEmpty {
-                    ForEach(strength.plannedExercises) { exercise in row(exercise) }
-                    if !strength.plannedExercises.isEmpty { WatchEnd() }
-                    Section("By muscle") {
-                        ForEach(MuscleGroup.allCases.filter { groups[$0] != nil }) { muscle in
-                            NavigationLink(muscle.displayName) {
-                                List(groups[muscle] ?? []) { row($0) }
-                                    .navigationTitle(muscle.displayName)
-                            }.frame(minHeight: WatchTheme.touch)
-                        }
-                    }
-                    if strength.plannedExercises.isEmpty { WatchEnd() }
-                } else {
-                    let matches = exercises.filter {
-                        $0.name.localizedStandardContains(search) || $0.muscle.displayName.localizedStandardContains(search)
-                    }
-                    if matches.isEmpty { Text("Try another exercise name.") }
-                    ForEach(matches) { row($0) }
-                }
-            }
-            .searchable(text: $search, prompt: "Exercise")
-            .navigationTitle(strength.dayTitle)
-        }
-    }
-
-    private func row(_ exercise: ExerciseDefinition) -> some View {
-        Button { strength.selectExercise(exercise) } label: {
-            WristExercise(name: exercise.name, complete: strength.completedExerciseIDs.contains(exercise.id))
-        }
+        ExerciseBrowser(title: strength.dayTitle, plan: strength.plannedExercises,
+                        all: model.queries.allExercises(), completed: strength.completedExerciseIDs,
+                        select: strength.selectExercise, end: strength.endWorkout)
     }
 }
 
-struct WatchEnd: View {
-    @Environment(StrengthWorkoutController.self) private var strength
-    @State private var confirm = false
+struct ExerciseBrowser: View {
+    let title: String
+    let plan: [ExerciseDefinition]
+    let all: [ExerciseDefinition]
+    let completed: [String]
+    let select: (ExerciseDefinition) -> Void
+    let end: () async -> Void
+    @State var search = ""
+    @State var muscles = false
     @State private var ending = false
 
     var body: some View {
-        Button("End workout", role: .destructive) { confirm = true }
-            .buttonStyle(WristButton(role: .destructive))
-            .disabled(ending)
-            .confirmationDialog("End workout?", isPresented: $confirm, titleVisibility: .visible) {
-                Button("End workout", role: .destructive) {
-                    ending = true
-                    Task { await strength.endWorkout() }
+        NavigationStack {
+            WatchColumn {
+                if search.isEmpty {
+                    rows(plan)
+                    Button { muscles = true } label: { IndexRow(title: "By muscle", symbol: "figure.strengthtraining.traditional") }
+                } else {
+                    let matches = all.filter { $0.name.localizedStandardContains(search) || $0.muscle.displayName.localizedStandardContains(search) }
+                    if matches.isEmpty { Text("No matches. Try a lift or muscle name.").font(W.reading) }
+                    rows(matches)
                 }
-            } message: {
-                Text(strength.phase == .lifting ? "The current set won’t be saved." : "Keep all saved sets.")
+                if search.isEmpty {
+                    Button { ending = true } label: {
+                        ActionLine(title: "End workout", symbol: "stop.fill", destructive: true)
+                    }
+                } else {
+                    Button("Clear search") { search = "" }.frame(minHeight: W.touch)
+                }
             }
+            .navigationTitle(title)
+            .searchable(text: $search, prompt: "Find a lift")
+            .confirmationDialog("End workout?", isPresented: $ending, titleVisibility: .visible) {
+                Button("End workout", role: .destructive) { Task { await end() } }
+            }
+            .navigationDestination(isPresented: $muscles) {
+                let groups = Dictionary(grouping: all, by: \.muscle)
+                WatchColumn {
+                    ForEach(MuscleGroup.allCases) { muscle in
+                        if let options = groups[muscle] {
+                            NavigationLink {
+                                WatchColumn { rows(options) }.navigationTitle(muscle.displayName)
+                            } label: {
+                                IndexRow(title: muscle.displayName, detail: "\(options.count) exercises", tally: options.count)
+                            }
+                        }
+                    }
+                }.navigationTitle("By muscle")
+            }
+        }
+    }
+
+    private func rows(_ exercises: [ExerciseDefinition]) -> some View {
+        ForEach(exercises) { exercise in
+            Button { select(exercise) } label: {
+                IndexRow(title: exercise.name, detail: exercise.pattern.isTrackable ? nil : "Manual reps",
+                         symbol: "dumbbell.fill", completed: completed.contains(exercise.id))
+            }
+        }
     }
 }

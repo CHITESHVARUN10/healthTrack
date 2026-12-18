@@ -188,79 +188,34 @@ enum WatchTheme {
     static let field = Forge.page(.dark)
     static let ink = Forge.ink(.dark)
     static let detail = ink.opacity(0.78)
-    static let action = Forge.accent(.dark)
-    static let plate = Forge.saffron
     static let surface = Forge.iron
     static let warning = Color(red: 1, green: 0.58, blue: 0.55)
     static let lowPower = ink.opacity(0.68)
-    static let pressed = 0.68
     static let disabled = 0.45
 
-    static let title = Font.headline
+    static let title = Font.headline.weight(.bold)
     static let reading = Font.body.weight(.semibold).monospacedDigit()
     static let note = Font.footnote.weight(.medium).monospacedDigit()
-    static let small = Font.caption2.weight(.semibold)
-    static let daySize: CGFloat = 36
-    static let repSize: CGFloat = 84
-    static let clockSize: CGFloat = 60
-    static let valueSize: CGFloat = 48
-    static let day = Forge.figure(daySize)
-    static let count = Forge.figure(76)
-    static let clock = Forge.figure(clockSize)
-    static let value = Forge.figure(valueSize)
-    static let split = Forge.figure(30)
+    static let label = Font.caption.weight(.semibold)
+    static let icon = Font.title3.bold()
+    static let display: CGFloat = 112
+    static let clock: CGFloat = 78
+    static let dial: CGFloat = 65
+    static let heading: CGFloat = 43
+    static let minor: CGFloat = 28
     static let scale: CGFloat = 0.72
-    static let figureScale: CGFloat = 0.5
-
+    static let figureScale: CGFloat = 0.38
+    static let status: CGFloat = 38
+    static let badge: CGFloat = 54
+    static let touch: CGFloat = 44
+    static let inset: CGFloat = 11
     static let flush: CGFloat = 0
     static let tight: CGFloat = 2
     static let gap: CGFloat = 5
     static let space: CGFloat = 9
     static let section: CGFloat = 14
-    static let touch: CGFloat = 44
-    static let corner: CGFloat = 16
     static let sleeve: CGFloat = 31
     static let trace: CGFloat = 19
     static let barWidth: CGFloat = 130
     static let landing = Animation.snappy(duration: 0.18)
-    static let inset: CGFloat = 8
-    static let status: CGFloat = 38
-    static let halfBar: CGFloat = 80
-}
-
-struct WristButton: ButtonStyle {
-    @Environment(\.trainingTheme) private var theme
-    enum Role { case primary, secondary, quiet, destructive }
-    var role: Role = .primary
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.isLuminanceReduced) private var dim
-
-    private var foreground: Color {
-        if dim { return WatchTheme.lowPower }
-        switch role {
-        case .primary: return theme.id == .thermal ? .white : theme.id == .forge ? WatchTheme.surface : .black
-        case .destructive: return WatchTheme.warning
-        default: return WatchTheme.ink
-        }
-    }
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(WatchTheme.title)
-            .lineLimit(2).minimumScaleFactor(WatchTheme.scale)
-            .multilineTextAlignment(.center)
-            .foregroundStyle(foreground)
-            .padding(.horizontal, WatchTheme.gap)
-            .frame(maxWidth: .infinity, minHeight: WatchTheme.touch)
-            .background {
-                if role != .quiet && !dim {
-                    if theme.id == .forge {
-                        RoundedRectangle(cornerRadius: WatchTheme.corner, style: .continuous)
-                            .fill(role == .primary ? theme.action : WatchTheme.surface)
-                    } else { ThemeKey(secondary: role != .primary, wrist: true) }
-                }
-            }
-            .contentShape(Rectangle())
-            .opacity(enabled ? configuration.isPressed ? WatchTheme.pressed : 1 : WatchTheme.disabled)
-    }
 }

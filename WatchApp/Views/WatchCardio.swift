@@ -1,61 +1,39 @@
-import SwiftUI
 import SwiftData
+import SwiftUI
 import WatchTrackKit
 
 struct WatchCardio: View {
-    @Environment(\.trainingTheme) private var theme
     @Environment(CardioWorkoutController.self) private var cardio
-    @State private var confirm = false
-    @State private var ending = false
+    @Environment(\.trainingTheme) private var theme
     @State private var profile = AthleteProfile.load()
 
     var body: some View {
         WorkoutPages {
-            VStack(spacing: WatchTheme.space) {
-                Text(cardio.mode.displayName).wristLine(WatchTheme.title)
-                Button(cardio.isPaused ? "Resume" : "Pause", action: cardio.togglePause)
-                    .buttonStyle(WristButton())
-                Button("End workout", role: .destructive) { confirm = true }
-                    .buttonStyle(WristButton(role: .destructive))
-            }
+            CardioControls(paused: cardio.isPaused, toggle: cardio.togglePause, end: cardio.end)
         } metrics: {
             TimelineView(.periodic(from: .now, by: 1)) { tick in
-                WristCardio(mode: cardio.mode, distance: cardio.distanceMeters, pace: cardio.currentPace,
-                            elapsed: tick.date.timeIntervalSince(cardio.startedAt ?? tick.date),
-                            pulse: WristPulse(bpm: cardio.heartRate, profile: profile),
-                            paused: cardio.isPaused, sprinting: cardio.isSprinting,
-                            completed: cardio.intervals.count, toggle: cardio.togglePause)
+                CardioFace(mode: cardio.mode, distance: cardio.distanceMeters, pace: cardio.currentPace,
+                           elapsed: tick.date.timeIntervalSince(cardio.startedAt ?? tick.date),
+                           pulse: PulseLine(bpm: cardio.heartRate, profile: profile),
+                           paused: cardio.isPaused, sprinting: cardio.isSprinting, completed: cardio.intervals.count)
             }
         } details: {
-            ScrollView {
-                VStack(spacing: WatchTheme.space) {
-                    Text(cardio.mode.displayName).font(WatchTheme.title)
-                    if cardio.mode.isIndoor {
-                        Text("Watch estimate. Enter the treadmill distance when you finish.").font(WatchTheme.note)
-                    }
-                    if let speed = cardio.speed {
-                        WristRow(name: "Speed", value: "\(Forge.number(speed * 3.6, digits: 1)) km/h")
-                    }
-                    if let energy = cardio.activeEnergy { WristRow(name: "Energy", value: "\(Int(energy)) kcal") }
-                    if cardio.mode.detectsSprints {
-                        Text(cardio.isSprinting ? "Sprint \(cardio.intervals.count + 1) in progress" :
-                                "\(cardio.intervals.count) sprints")
-                            .font(WatchTheme.title).foregroundStyle(theme.plate)
-                        if cardio.intervals.isEmpty && !cardio.isSprinting {
-                            Text("Sprints start above \(Forge.number(cardio.sprintSpeed * 3.6, digits: 1)) km/h.")
-                                .font(WatchTheme.note)
-                        }
-                        WristIntervals(intervals: cardio.intervals)
-                    }
+            WatchColumn {
+                Text(cardio.mode.displayName).font(W.title).foregroundStyle(theme.action)
+                if cardio.mode.isIndoor {
+                    Text("Watch estimate. Enter the treadmill distance when you finish.").font(W.note)
                 }
-            }
-        }
-        .disabled(ending)
-        .confirmationDialog("End workout?", isPresented: $confirm, titleVisibility: .visible) {
-            Button("End workout", role: .destructive) {
-                guard !ending else { return }
-                ending = true
-                Task { await cardio.end() }
+                if let speed = cardio.speed {
+                    MetricLine(name: "Speed", value: "\(Forge.number(speed * 3.6, digits: 1)) km/h")
+                }
+                if let energy = cardio.activeEnergy { MetricLine(name: "Energy", value: "\(Int(energy)) kcal") }
+                if cardio.mode.detectsSprints {
+                    if cardio.isSprinting { Text("Sprint \(cardio.intervals.count + 1) in progress").font(W.title) }
+                    if cardio.intervals.isEmpty && !cardio.isSprinting {
+                        Text("Sprints start above \(Forge.number(cardio.sprintSpeed * 3.6, digits: 1)) km/h.").font(W.note)
+                    }
+                    IntervalList(intervals: cardio.intervals)
+                }
             }
         }
     }
@@ -73,29 +51,18 @@ struct CardioSummary: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: WatchTheme.space) {
-                WristFinish(title: record.mode.displayName,
-                            result: "\(Forge.number(record.effectiveDistanceMeters / 1000)) km", duration: record.duration)
-                if record.mode.isIndoor {
-                    Button(record.reportedDistanceMeters == nil ? "Enter treadmill distance" : "Edit treadmill distance") {
-                        correcting = true
-                    }.buttonStyle(WristButton(role: .secondary))
-                    if record.reportedDistanceMeters != nil {
-                        Label("Console distance", systemImage: "checkmark").font(WatchTheme.note)
-                    }
-                }
-                WatchRecords(records: beaten, unit: .kg)
-                if let pace = record.averagePace { WristRow(name: "Avg pace", value: "\(Forge.time(pace)) /km") }
-                if let steps = record.steps { WristRow(name: "Steps", value: Int(steps).formatted()) }
-                WristVitals(heart: record.averageHeartRate, energy: record.activeEnergyKcal)
-                WristIntervals(intervals: record.intervals)
-                Button("Done", action: cardio.dismissSummary).buttonStyle(WristButton()).wristPrimary()
-            }.padding(.horizontal, WatchTheme.inset)
+        Results(title: record.mode.displayName, number: Forge.number(record.effectiveDistanceMeters / 1000),
+                unit: "km", duration: record.duration, records: beaten, corrected: record.reportedDistanceMeters != nil,
+                correct: record.mode.isIndoor ? { correcting = true } : nil,
+                done: cardio.dismissSummary) {
+            if let pace = record.averagePace { MetricLine(name: "Avg pace", value: "\(Forge.time(pace)) /km") }
+            if let steps = record.steps { MetricLine(name: "Steps", value: Int(steps).formatted()) }
+            Vitals(heart: record.averageHeartRate, energy: record.activeEnergyKcal)
+            IntervalList(intervals: record.intervals)
         }
         .sheet(isPresented: $correcting) {
-            CrownEntry(title: "Treadmill distance", suffix: "km", initial: record.effectiveDistanceMeters / 1000,
-                       step: 0.01, maximum: 250) { km in cardio.correctDistance(meters: km * 1000) }
+            DistanceEntry(km: min(250, (record.effectiveDistanceMeters / 10).rounded() / 100),
+                          save: cardio.correctDistance)
         }
     }
 }
