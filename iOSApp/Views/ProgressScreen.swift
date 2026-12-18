@@ -382,6 +382,10 @@ struct TrendPlot: View {
                 PointMark(x: x, y: y).symbolSize(90).foregroundStyle(theme.plate)
             }
         }
+        if theme.id != .forge && corrected.contains(sample.date) {
+            // Runs whose distance was corrected from the treadmill console keep their square marker in every theme.
+            PointMark(x: x, y: y).symbol(.square).symbolSize(70).foregroundStyle(theme.ink(mode))
+        }
     }
 }
 
