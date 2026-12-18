@@ -11,6 +11,8 @@ struct WatchTrackApp: App {
             PhoneRootView()
                 .environment(model)
                 .environment(model.live)
+                .environment(model.body)
+                .environment(model.media)
         }
         .modelContainer(model.container)
     }
@@ -24,6 +26,10 @@ final class PhoneAppModel {
 
     let container: ModelContainer
     let live = LiveWorkoutMirror()
+    let body: BodyTracker
+    let media: MediaLibrary
+    /// Records beaten by the most recent set or run logged on the phone. The UI shows them and clears this.
+    var freshRecords: [PersonalRecord] = []
     var profile = AthleteProfile.load() {
         didSet { profile.save() }
     }
@@ -35,6 +41,8 @@ final class PhoneAppModel {
             print("WatchTrack: persistent store failed (\(error)); using in-memory store")
             container = try! WatchTrackSchema.makeContainer(inMemory: true)
         }
+        body = BodyTracker(container: container)
+        media = MediaLibrary(container: container)
         live.install()
         let sync = SyncEngine.shared
         sync.onLiveMessage = { [weak self] message in self?.live.receive(message) }
@@ -44,6 +52,28 @@ final class PhoneAppModel {
 
     var writer: SessionWriter { SessionWriter(context: container.mainContext) }
     var queries: TrainingQueries { TrainingQueries(context: container.mainContext) }
+    var records: RecordKeeper { RecordKeeper(context: container.mainContext) }
+
+    /// Call after a set logged on the phone has been saved. Checks for personal records, syncs them,
+    /// and returns the ones that beat a previous best (empty the first time an exercise is done).
+    @discardableResult
+    func checkRecords(for set: SetLog, in entry: ExerciseEntry, session: WorkoutSession) -> [PersonalRecord] {
+        let outcome = records.evaluate(set: set, exerciseID: entry.exerciseID, exerciseName: entry.exerciseName, sessionID: session.id)
+        SyncEngine.shared.send(outcome.sync)
+        freshRecords = outcome.beaten
+        return outcome.beaten
+    }
+
+    /// Recomputes every automatic PR from history (after deleting sessions, editing sets, or loading demo data).
+    func rebuildRecords() {
+        SyncEngine.shared.send(records.rebuild())
+    }
+
+    /// Run on launch and when returning to the foreground.
+    func refreshOnForeground() async {
+        await body.refresh(profile: profile)
+        media.reconcile()
+    }
 
     /// Saves profile changes locally and on the watch.
     func updateProfile(_ change: (inout AthleteProfile) -> Void) {

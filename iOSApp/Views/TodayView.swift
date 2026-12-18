@@ -1,0 +1,243 @@
+import SwiftData
+import SwiftUI
+import WatchTrackKit
+
+struct TodayView: View {
+    @Environment(PhoneAppModel.self) private var model
+    @Environment(LiveWorkoutMirror.self) private var live
+    @Environment(PhoneCardioTracker.self) private var cardio
+    @Environment(\.colorScheme) private var mode
+    @Query(filter: #Predicate<TrainingSplit> { $0.isActive }) private var splits: [TrainingSplit]
+    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
+    @Binding var setup: Bool
+    @State private var selected: UUID?
+    @State private var starting = false
+    @State private var summary: WorkoutSession?
+    @State private var cardioSummary: CardioSession?
+
+    private var open: WorkoutSession? {
+        sessions.first { !$0.isFinished && $0.source == .phone }
+    }
+
+    var body: some View {
+        let split = splits.first
+        let suggested = split.flatMap(model.queries.suggestedDay)
+        let day = split?.days.first { $0.id == selected } ?? suggested
+        Group {
+            if live.isLive, let snapshot = live.snapshot {
+                MirroredWorkout(snapshot: snapshot)
+            } else if let open {
+                ManualWorkout(session: open) { summary = $0 }
+            } else if cardio.startedAt != nil {
+                PhoneCardioView(summary: $cardioSummary)
+            } else {
+                LogPage {
+                    if let day, let split {
+                        DayHeading(title: day.title, index: day.index, count: split.days.count)
+                        if !day.isRest {
+                            Text(day.muscles.map(\.displayName).joined(separator: ", "))
+                                .font(.headline).foregroundStyle(.secondary)
+                                .padding(.top, -14)
+                        }
+                    } else {
+                        Text(split == nil ? "Free session" : "Split complete")
+                            .font(.largeTitle.weight(.heavy).width(.condensed))
+                        Button(split == nil ? "Set up split" : "Edit split") { setup = true }
+                    }
+                    VStack(spacing: 10) {
+                        if day?.isRest == true {
+                            Button("Mark rest day") {
+                                model.finishPhoneSession(model.startPhoneSession(day))
+                                selected = nil
+                            }.buttonStyle(LiftButton())
+                        } else {
+                            if day?.id == suggested?.id {
+                                Button(starting ? "Opening watch…" : "Start on watch", systemImage: "applewatch") {
+                                    starting = true
+                                    Task { await live.startOnWatch(); starting = false }
+                                }.buttonStyle(LiftButton()).disabled(starting)
+                            } else {
+                                Text("To start this day on your watch, use Choose day there.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                            Button("Log on iPhone", systemImage: "iphone") {
+                                _ = model.startPhoneSession(day)
+                                selected = nil
+                            }.buttonStyle(LiftButton(secondary: true))
+                        }
+                    }
+                    if let day, !day.isRest, !day.exerciseIDs.isEmpty {
+                        plan(day)
+                    }
+                    CardioStart()
+                }
+                .navigationTitle("Today")
+                .toolbar {
+                    if let split {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Menu("Choose day", systemImage: "calendar") {
+                                ForEach(split.orderedDays) { day in
+                                    Button("Day \(day.index + 1)  \(day.title)") { selected = day.id }
+                                }
+                                Button("Free session on iPhone") { _ = model.startPhoneSession(nil) }
+                                Button("Edit split") { setup = true }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .sheet(item: $cardioSummary) { record in
+            NavigationStack {
+                CardioDetail(record: record).toolbar { Button("Done") { cardioSummary = nil } }
+            }
+        }
+        .sheet(item: $summary) { session in
+            NavigationStack {
+                SessionDetail(session: session)
+                    .toolbar { Button("Done") { summary = nil } }
+            }
+        }
+    }
+
+    private func plan(_ day: SplitDay) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                PageHeading("Exercises")
+                Spacer()
+                Text("Last top set").font(.subheadline).foregroundStyle(.secondary)
+            }.padding(.bottom, 8)
+            ForEach(day.exerciseIDs, id: \.self) { id in
+                if let exercise = model.queries.exercise(id: id) {
+                    let previous = model.queries.previousSets(exerciseID: id)
+                    let best = previous.max { $0.unit.convert($0.weight, to: .kg) < $1.unit.convert($1.weight, to: .kg) }
+                    NavigationLink {
+                        ExerciseDetail(exercise: exercise)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(exercise.name).font(.body.weight(.medium)).multilineTextAlignment(.leading)
+                            Spacer()
+                            if let best {
+                                Text("\(Forge.number(best.unit.convert(best.weight, to: model.profile.unit))) \(model.profile.unit.rawValue) × \(best.reps)")
+                                    .font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Forge.accent(mode))
+                                    .fixedSize()
+                            }
+                            Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.secondary)
+                        }.frame(minHeight: 46).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }
+        }
+    }
+}
+
+struct WorkoutChoices: View {
+    @Environment(PhoneAppModel.self) private var model
+    let ids: [String]
+    let completed: [String]
+    var mirrored = false
+    let choose: (ExerciseDefinition) -> Void
+    @State private var browsing = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            PageHeading("Choose exercise")
+            ForEach(ids, id: \.self) { id in
+                if let exercise = model.queries.exercise(id: id) {
+                    Button { choose(exercise) } label: {
+                        HStack {
+                            Text(exercise.name).font(.headline)
+                            Spacer()
+                            Image(systemName: completed.contains(id) ? "checkmark.circle.fill" : "plus.circle")
+                                .accessibilityLabel(completed.contains(id) ? "Completed" : "Select")
+                        }.frame(minHeight: 46).contentShape(Rectangle())
+                    }
+                }
+            }
+            Button("Browse all exercises") { browsing = true }.buttonStyle(LiftButton(secondary: true))
+        }
+        .sheet(isPresented: $browsing) { ExerciseChooser(allowCreation: !mirrored, choose: choose) }
+    }
+}
+
+struct ManualWorkout: View {
+    @Environment(PhoneAppModel.self) private var model
+    let session: WorkoutSession
+    let completed: (WorkoutSession) -> Void
+    @State private var exercise: ExerciseDefinition?
+    @State private var rest: Date?
+    @State private var confirm = false
+    @State private var timerStart: Date?
+
+    private var planned: [String] {
+        guard let split = model.queries.activeSplit(), split.id == session.splitID else { return [] }
+        return split.days.first { $0.index == session.splitDayIndex }?.exerciseIDs ?? []
+    }
+
+    var body: some View {
+        LogPage {
+            HStack {
+                Text(session.dayTitle).font(.headline)
+                Spacer()
+                Text(session.startedAt, style: .timer).monospacedDigit().multilineTextAlignment(.trailing)
+            }
+            if let exercise {
+                let sets = session.entries.first { $0.exerciseID == exercise.id }?.orderedSets ?? []
+                PageHeading(exercise.name)
+                if let rest {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        HStack {
+                            if context.date < rest {
+                                RestClock(end: rest)
+                                Spacer()
+                                Button("Skip rest") { self.rest = nil }
+                            } else { Text("Ready for the next set").font(.headline) }
+                        }
+                    }
+                }
+                if let timerStart {
+                    HStack { Text("Set \(sets.count + 1)"); Spacer(); Text(timerStart, style: .timer).multilineTextAlignment(.trailing) }
+                } else {
+                    Button("Start set timer", systemImage: "stopwatch") { timerStart = .now; rest = nil }
+                }
+                editor(for: exercise, sets: sets).id("\(exercise.id)-\(sets.count)")
+                Button("Finish exercise") { self.exercise = nil; rest = nil; timerStart = nil }
+                    .buttonStyle(LiftButton(secondary: true))
+                ForEach(sets) { set in
+                    LabeledContent("Set \(set.order + 1)", value: "\(Forge.number(set.weight)) \(set.unit.rawValue) × \(set.reps)")
+                }
+            } else {
+                let logged = session.orderedEntries.map(\.exerciseID)
+                WorkoutChoices(ids: planned + logged.filter { !planned.contains($0) }, completed: logged) { exercise = $0 }
+            }
+            Button(session.entries.isEmpty ? "Discard workout" : "End workout", role: .destructive) { confirm = true }
+        }
+        .navigationTitle("Log on iPhone").navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("End workout?", isPresented: $confirm, titleVisibility: .visible) {
+            if session.entries.isEmpty {
+                Button("Discard workout", role: .destructive) { SyncEngine.shared.send(model.writer.delete(session)) }
+            } else {
+                Button("End workout") { model.finishPhoneSession(session); completed(session) }
+            }
+        } message: { Text("Only saved sets will appear in History.") }
+    }
+
+    private func editor(for exercise: ExerciseDefinition, sets: [SetLog]) -> some View {
+        let unit = model.profile.unit
+        let previous = model.queries.previousSets(exerciseID: exercise.id, excluding: session.id)
+        let load = LoadAdvisor.suggestedWeight(
+            currentSets: sets.map { ($0.unit.convert($0.weight, to: unit), $0.reps, $0.metrics?.grind) },
+            previousSets: previous.map { ($0.unit.convert($0.weight, to: unit), $0.reps, $0.metrics?.grind) }, unit: unit)
+        return SetEditor(unit: unit, weight: load ?? 0, reps: sets.last?.reps ?? previous.first?.reps ?? 10,
+                         number: sets.count + 1, grind: nil) { weight, reps, effort in
+            let now = Date.now
+            let entry = model.writer.entry(for: exercise, in: session)
+            let set = model.writer.addSet(to: entry, startedAt: timerStart ?? now, endedAt: now, reps: reps, detectedReps: nil,
+                                          weight: weight, unit: unit, feltEffort: effort, endReason: timerStart == nil ? .loggedOnly : .manual)
+            SyncEngine.shared.send(model.writer.commit(session))
+            model.checkRecords(for: set, in: entry, session: session)
+            rest = now.addingTimeInterval(Double(model.profile.defaultRestSeconds))
+            timerStart = nil
+        }
+    }
+}

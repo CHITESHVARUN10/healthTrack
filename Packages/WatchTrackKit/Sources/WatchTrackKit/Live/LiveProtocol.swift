@@ -65,6 +65,8 @@ public struct LiveSnapshot: Codable, Hashable, Sendable {
     public var restEndsAt: Date?
     public var plannedExerciseIDs: [String]
     public var completedExerciseIDs: [String]
+    /// Personal records the last saved set beat (empty when none).
+    public var lastSetRecords: [RecordKind]?
 
     public init(sessionID: UUID, dayTitle: String, startedAt: Date, phase: LivePhase, unit: WeightUnit,
                 heartRate: Double? = nil, activeEnergyKcal: Double? = nil, exerciseID: String? = nil, exerciseName: String? = nil,
@@ -86,6 +88,7 @@ public struct LiveSnapshot: Codable, Hashable, Sendable {
         self.restEndsAt = restEndsAt
         self.plannedExerciseIDs = plannedExerciseIDs
         self.completedExerciseIDs = completedExerciseIDs
+        self.lastSetRecords = nil
     }
 }
 

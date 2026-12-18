@@ -241,6 +241,9 @@ public final class CardioSession {
     public var activeEnergyKcal: Double?
     public var intervals: [CardioInterval]
     public var sourceRaw: String
+    /// Distance read off the treadmill console, entered after an indoor session. Overrides the watch's estimate.
+    public var reportedDistanceMeters: Double?
+    public var steps: Double?
     public var updatedAt: Date
 
     public init(id: UUID = UUID(), mode: CardioMode, startedAt: Date = .now, endedAt: Date? = nil, distanceMeters: Double = 0,
@@ -257,8 +260,10 @@ public final class CardioSession {
 
     public var mode: CardioMode { CardioMode(rawValue: modeRaw) ?? .run }
     public var duration: TimeInterval { (endedAt ?? .now).timeIntervalSince(startedAt) }
+    /// The treadmill's number when entered, otherwise the watch's measurement.
+    public var effectiveDistanceMeters: Double { reportedDistanceMeters ?? distanceMeters }
     /// Seconds per kilometre.
-    public var averagePace: Double? { distanceMeters > 50 ? duration / (distanceMeters / 1000) : nil }
+    public var averagePace: Double? { effectiveDistanceMeters > 50 ? duration / (effectiveDistanceMeters / 1000) : nil }
 }
 
 // MARK: - Container
@@ -267,6 +272,7 @@ public enum WatchTrackSchema {
     public static let models: [any PersistentModel.Type] = [
         TrainingSplit.self, SplitDay.self, CustomExercise.self,
         WorkoutSession.self, ExerciseEntry.self, SetLog.self, CardioSession.self,
+        BodyMeasurement.self, PersonalRecord.self, ProgressMedia.self,
     ]
 
     public static func makeContainer(inMemory: Bool = false) throws -> ModelContainer {

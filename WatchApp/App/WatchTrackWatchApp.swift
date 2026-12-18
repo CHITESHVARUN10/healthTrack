@@ -66,8 +66,10 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate {
         Task { @MainActor in
             let model = WatchAppModel.shared
             switch workoutConfiguration.activityType {
-            case .running: await model.cardio.start(mode: .run)
-            case .walking: await model.cardio.start(mode: .walk)
+            case .running:
+                await model.cardio.start(mode: workoutConfiguration.locationType == .indoor ? .treadmillRun : .run)
+            case .walking:
+                await model.cardio.start(mode: workoutConfiguration.locationType == .indoor ? .treadmillWalk : .walk)
             default: await model.startSuggestedWorkout()
             }
         }

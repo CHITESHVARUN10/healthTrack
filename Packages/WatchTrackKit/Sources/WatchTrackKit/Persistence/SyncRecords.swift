@@ -73,11 +73,13 @@ public struct CardioRecord: Codable, Hashable, Sendable {
     public var activeEnergyKcal: Double?
     public var intervals: [CardioInterval]
     public var source: DeviceSource
+    public var reportedDistanceMeters: Double?
+    public var steps: Double?
     public var updatedAt: Date
 }
 
 public struct Tombstone: Codable, Hashable, Sendable {
-    public enum Kind: String, Codable, Sendable { case split, session, cardio, customExercise }
+    public enum Kind: String, Codable, Sendable { case split, session, cardio, customExercise, measurement, personalRecord }
     public var kind: Kind
     public var id: String
     public var deletedAt: Date
@@ -96,6 +98,8 @@ public enum SyncItem: Codable, Hashable, Sendable {
     case cardio(CardioRecord)
     case customExercise(ExerciseDefinition, updatedAt: Date)
     case profile(AthleteProfile)
+    case measurement(BodyMeasurementRecord)
+    case personalRecord(PersonalRecordRecord)
     case delete(Tombstone)
 }
 
@@ -130,7 +134,8 @@ public extension CardioSession {
     var record: CardioRecord {
         CardioRecord(id: id, mode: mode, startedAt: startedAt, endedAt: endedAt, distanceMeters: distanceMeters,
                      averageHeartRate: averageHeartRate, maxHeartRate: maxHeartRate, activeEnergyKcal: activeEnergyKcal,
-                     intervals: intervals, source: DeviceSource(rawValue: sourceRaw) ?? .watch, updatedAt: updatedAt)
+                     intervals: intervals, source: DeviceSource(rawValue: sourceRaw) ?? .watch,
+                     reportedDistanceMeters: reportedDistanceMeters, steps: steps, updatedAt: updatedAt)
     }
 }
 
@@ -152,6 +157,8 @@ public struct SyncApplier {
         case .cardio(let r): changed = try apply(r)
         case .customExercise(let def, let updatedAt): changed = try apply(def, updatedAt: updatedAt)
         case .profile: changed = false // Profiles live in UserDefaults; the app layer handles them.
+        case .measurement(let r): changed = try apply(r)
+        case .personalRecord(let r): changed = try apply(r)
         case .delete(let t): changed = try apply(t)
         }
         if changed { try context.save() }
@@ -205,7 +212,31 @@ public struct SyncApplier {
         c.averageHeartRate = r.averageHeartRate
         c.maxHeartRate = r.maxHeartRate
         c.activeEnergyKcal = r.activeEnergyKcal
+        c.reportedDistanceMeters = r.reportedDistanceMeters
+        c.steps = r.steps
         context.insert(c)
+        return true
+    }
+
+    func apply(_ r: BodyMeasurementRecord) throws -> Bool {
+        let id = r.id
+        let existing = try context.fetch(FetchDescriptor<BodyMeasurement>(predicate: #Predicate { $0.id == id })).first
+        if let existing, existing.updatedAt >= r.updatedAt { return false }
+        if let existing { context.delete(existing); try context.save() }
+        context.insert(BodyMeasurement(id: r.id, date: r.date, weightKg: r.weightKg, heightCm: r.heightCm, bodyFatPercent: r.bodyFatPercent,
+                                       waistCm: r.waistCm, note: r.note, source: r.source, updatedAt: r.updatedAt))
+        return true
+    }
+
+    func apply(_ r: PersonalRecordRecord) throws -> Bool {
+        let id = r.id
+        let existing = try context.fetch(FetchDescriptor<PersonalRecord>(predicate: #Predicate { $0.id == id })).first
+        if let existing, existing.updatedAt >= r.updatedAt { return false }
+        if let existing { context.delete(existing); try context.save() }
+        context.insert(PersonalRecord(id: r.id, kind: r.kind, subjectID: r.subjectID, subjectName: r.subjectName, value: r.value,
+                                      weight: r.weight, reps: r.reps, unit: r.unit, achievedAt: r.achievedAt, sessionID: r.sessionID,
+                                      setID: r.setID, cardioID: r.cardioID, previousValue: r.previousValue, isManual: r.isManual,
+                                      note: r.note, updatedAt: r.updatedAt))
         return true
     }
 
@@ -240,6 +271,16 @@ public struct SyncApplier {
             let found = try context.fetch(FetchDescriptor<CustomExercise>(predicate: #Predicate { $0.id == sid }))
             found.forEach(context.delete)
             return !found.isEmpty
+        case .measurement:
+            guard let uuid = UUID(uuidString: t.id) else { return false }
+            let found = try context.fetch(FetchDescriptor<BodyMeasurement>(predicate: #Predicate { $0.id == uuid }))
+            found.forEach(context.delete)
+            return !found.isEmpty
+        case .personalRecord:
+            guard let uuid = UUID(uuidString: t.id) else { return false }
+            let found = try context.fetch(FetchDescriptor<PersonalRecord>(predicate: #Predicate { $0.id == uuid }))
+            found.forEach(context.delete)
+            return !found.isEmpty
         }
     }
 
@@ -255,6 +296,8 @@ public struct SyncApplier {
         items += try context.fetch(FetchDescriptor<CustomExercise>()).map { .customExercise($0.definition, updatedAt: $0.updatedAt) }
         items += try context.fetch(FetchDescriptor<WorkoutSession>()).map { .session($0.record) }
         items += try context.fetch(FetchDescriptor<CardioSession>()).map { .cardio($0.record) }
+        items += try context.fetch(FetchDescriptor<BodyMeasurement>()).map { .measurement($0.record) }
+        items += try context.fetch(FetchDescriptor<PersonalRecord>()).map { .personalRecord($0.record) }
         return items
     }
 }

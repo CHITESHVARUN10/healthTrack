@@ -71,17 +71,35 @@ public enum WeightUnit: String, Codable, CaseIterable, Sendable {
 }
 
 public enum CardioMode: String, Codable, CaseIterable, Sendable, Identifiable {
-    case walk, run, sprintIntervals
+    /// Outdoor walk (GPS).
+    case walk
+    /// Outdoor run (GPS). Sprint bursts inside a run are detected too.
+    case run
+    /// Outdoor sprint session: repeated all-out efforts with walk-back recovery (GPS).
+    case sprintIntervals
+    /// Treadmill walk. The watch estimates distance from arm swing; the console number can be entered after.
+    case treadmillWalk
+    /// Treadmill run.
+    case treadmillRun
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
-        case .walk: "Walk"
-        case .run: "Run"
+        case .walk: "Outdoor walk"
+        case .run: "Outdoor run"
         case .sprintIntervals: "Sprints"
+        case .treadmillWalk: "Treadmill walk"
+        case .treadmillRun: "Treadmill run"
         }
     }
+
+    public var isIndoor: Bool { self == .treadmillWalk || self == .treadmillRun }
+    public var isWalking: Bool { self == .walk || self == .treadmillWalk }
+    /// Whether fast bursts are split out as sprint intervals. Treadmill speed is set by the machine, so it is not.
+    public var detectsSprints: Bool { self == .run || self == .sprintIntervals }
+    /// Speed (m/s) that opens a sprint interval. Sprint sessions use a lower bar so shorter accelerations count.
+    public var sprintThreshold: Double { self == .sprintIntervals ? 4.2 : 4.8 }
 }
 
 public enum SetEndReason: String, Codable, Sendable {

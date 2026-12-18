@@ -10,16 +10,41 @@ public struct AthleteProfile: Codable, Hashable, Sendable {
     public var unit: WeightUnit
     /// Seconds of rest the timer counts down after each set.
     public var defaultRestSeconds: Int
+    /// Days between weigh-in reminders (7 = weekly, 14 = every two weeks).
+    public var weighInIntervalDays: Int
+    /// Hour of the day (0–23) the weigh-in reminder appears.
+    public var checkInHour: Int
     public var updatedAt: Date
 
     public init(birthYear: Int? = nil, restingHeartRate: Double = 62, maxHeartRateOverride: Double? = nil,
-                unit: WeightUnit = .kg, defaultRestSeconds: Int = 90, updatedAt: Date = .distantPast) {
+                unit: WeightUnit = .kg, defaultRestSeconds: Int = 90, weighInIntervalDays: Int = 7, checkInHour: Int = 8,
+                updatedAt: Date = .distantPast) {
         self.birthYear = birthYear
         self.restingHeartRate = restingHeartRate
         self.maxHeartRateOverride = maxHeartRateOverride
         self.unit = unit
         self.defaultRestSeconds = defaultRestSeconds
+        self.weighInIntervalDays = weighInIntervalDays
+        self.checkInHour = checkInHour
         self.updatedAt = updatedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case birthYear, restingHeartRate, maxHeartRateOverride, unit, defaultRestSeconds, weighInIntervalDays, checkInHour, updatedAt
+    }
+
+    /// Tolerates profiles saved by older versions that lack newer fields.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = AthleteProfile()
+        birthYear = try c.decodeIfPresent(Int.self, forKey: .birthYear)
+        restingHeartRate = try c.decodeIfPresent(Double.self, forKey: .restingHeartRate) ?? d.restingHeartRate
+        maxHeartRateOverride = try c.decodeIfPresent(Double.self, forKey: .maxHeartRateOverride)
+        unit = try c.decodeIfPresent(WeightUnit.self, forKey: .unit) ?? d.unit
+        defaultRestSeconds = try c.decodeIfPresent(Int.self, forKey: .defaultRestSeconds) ?? d.defaultRestSeconds
+        weighInIntervalDays = try c.decodeIfPresent(Int.self, forKey: .weighInIntervalDays) ?? d.weighInIntervalDays
+        checkInHour = try c.decodeIfPresent(Int.self, forKey: .checkInHour) ?? d.checkInHour
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? d.updatedAt
     }
 
     /// Tanaka estimate (208 − 0.7 × age), falling back to 190 when age is unknown.

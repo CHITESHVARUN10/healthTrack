@@ -23,10 +23,12 @@ final class CardioWorkoutController: NSObject {
     private(set) var intervals: [CardioInterval] = []
     private(set) var isSprinting = false
     private(set) var lastFinished: CardioSession?
+    /// Records the finished session beat.
+    private(set) var newRecords: [PersonalRecord] = []
     var errorMessage: String?
 
-    /// Metres per second that counts as a sprint (≈ 16 km/h). Walks never open intervals.
-    var sprintSpeed: Double = 4.5
+    /// Metres per second that counts as a sprint. Walks and treadmill sessions never open intervals.
+    var sprintSpeed: Double { mode.sprintThreshold }
 
     /// Seconds per kilometre.
     var currentPace: Double? { speed.flatMap { $0 > 0.3 ? 1000 / $0 : nil } }
@@ -60,8 +62,9 @@ final class CardioWorkoutController: NSObject {
         try? await health.requestAuthorization()
 
         let config = HKWorkoutConfiguration()
-        config.activityType = mode == .walk ? .walking : .running
-        config.locationType = .outdoor
+        config.activityType = mode.isWalking ? .walking : .running
+        // Indoor tells watchOS to estimate distance from arm swing and stride instead of GPS.
+        config.locationType = mode.isIndoor ? .indoor : .outdoor
         let now = Date.now
         do {
             let hk = try HKWorkoutSession(healthStore: health.store, configuration: config)
@@ -107,9 +110,14 @@ final class CardioWorkoutController: NSObject {
         record.averageHeartRate = avg ?? heartSamples.average
         record.maxHeartRate = max ?? heartSamples.max()
         record.activeEnergyKcal = kcal ?? activeEnergy
+        record.steps = await HealthService.shared.steps(from: startedAt, to: end)
         container.mainContext.insert(record)
         try? container.mainContext.save()
         SyncEngine.shared.send(.cardio(record.record))
+        let outcome = RecordKeeper(context: container.mainContext).evaluate(cardio: record)
+        SyncEngine.shared.send(outcome.sync)
+        newRecords = outcome.beaten
+        if !outcome.beaten.isEmpty { Haptics.personalRecord() }
         lastFinished = record
         isActive = false
         isPaused = false
@@ -117,7 +125,21 @@ final class CardioWorkoutController: NSObject {
         builder = nil
     }
 
-    func dismissSummary() { lastFinished = nil }
+    /// Treadmill consoles are usually more accurate indoors: replace the watch's distance with the console reading.
+    func correctDistance(meters: Double) {
+        guard let session = lastFinished, meters > 0 else { return }
+        session.reportedDistanceMeters = meters
+        session.updatedAt = .now
+        try? container.mainContext.save()
+        SyncEngine.shared.send(.cardio(session.record))
+        // Distance and pace records depend on it, so replay them.
+        SyncEngine.shared.send(RecordKeeper(context: container.mainContext).rebuild())
+    }
+
+    func dismissSummary() {
+        lastFinished = nil
+        newRecords = []
+    }
 
     // MARK: - Live data
 
@@ -139,7 +161,7 @@ final class CardioWorkoutController: NSObject {
     }
 
     private func trackIntervals(at date: Date) {
-        guard mode != .walk, let speed, !isPaused, let startedAt else { return }
+        guard mode.detectsSprints, let speed, !isPaused, let startedAt else { return }
         if var open = openInterval {
             open.peak = max(open.peak, speed)
             openInterval = open

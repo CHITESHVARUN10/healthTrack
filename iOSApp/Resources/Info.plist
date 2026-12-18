@@ -20,10 +20,20 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>NSCameraUsageDescription</key>
+	<string>WatchTrack uses the camera for progress photos and lift videos.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>WatchTrack reads heart rate and resting heart rate to measure how hard each set was.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>WatchTrack saves your strength and cardio workouts to Health.</string>
+	<string>WatchTrack saves your workouts, weigh-ins and height to Health.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>WatchTrack uses GPS during phone workouts to measure distance, pace and sprints.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>WatchTrack records sound with your lift and progress videos.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>WatchTrack saves progress photos and videos to a WatchTrack album in Photos.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>WatchTrack shows your progress photos and videos from your library.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -32,6 +42,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>workout-processing</string>
+		<string>location</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

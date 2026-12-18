@@ -34,6 +34,10 @@ final class StrengthWorkoutController: NSObject {
     private(set) var restEndsAt: Date?
     private(set) var unit: WeightUnit = .kg
     private(set) var summary: WorkoutSummary?
+    /// Records the last saved set beat. Cleared when the next set starts.
+    private(set) var newRecords: [PersonalRecord] = []
+    /// Records beaten during this workout, for the summary.
+    private(set) var workoutRecords: [PersonalRecord] = []
     var errorMessage: String?
 
     var setNumber: Int { loggedSets.count + 1 }
@@ -82,6 +86,8 @@ final class StrengthWorkoutController: NSObject {
         completedExerciseIDs = []
         heartSamples = []
         summary = nil
+        newRecords = []
+        workoutRecords = []
         let now = Date.now
         startedAt = now
         session = writer.startSession(dayTitle: title, splitID: split?.id, dayIndex: day?.index, source: .watch, at: now)
@@ -129,6 +135,7 @@ final class StrengthWorkoutController: NSObject {
     func startSet() {
         guard phase == .ready || phase == .resting else { return }
         cancelRest()
+        newRecords = []
         setStartedAt = .now
         liveReps = []
         phase = .lifting
@@ -144,10 +151,16 @@ final class StrengthWorkoutController: NSObject {
 
     func logPendingSet(weight: Double, reps: Int, feltEffort: Int?) {
         guard let pending, let times = pendingTimes, let entry, let session else { return }
-        writer.addSet(to: entry, id: pending.setID, startedAt: times.start, endedAt: times.end, reps: reps,
-                      detectedReps: canCountReps ? times.reps.count : nil, weight: weight, unit: unit,
-                      feltEffort: feltEffort, endReason: times.reason, metrics: times.metrics)
+        let set = writer.addSet(to: entry, id: pending.setID, startedAt: times.start, endedAt: times.end, reps: reps,
+                                detectedReps: canCountReps ? times.reps.count : nil, weight: weight, unit: unit,
+                                feltEffort: feltEffort, endReason: times.reason, metrics: times.metrics)
         SyncEngine.shared.send(writer.commit(session))
+        let outcome = RecordKeeper(context: container.mainContext)
+            .evaluate(set: set, exerciseID: entry.exerciseID, exerciseName: entry.exerciseName, sessionID: session.id)
+        SyncEngine.shared.send(outcome.sync)
+        newRecords = outcome.beaten
+        workoutRecords += outcome.beaten
+        if !outcome.beaten.isEmpty { Haptics.personalRecord() }
         loggedSets.append(LoggedSetSummary(reps: reps, weight: weight, grind: times.metrics.grind))
         Haptics.saved()
         scheduleRecoveryMeasurement(setID: pending.setID, start: times.start, end: times.end)
@@ -250,19 +263,17 @@ final class StrengthWorkoutController: NSObject {
         switch event {
         case .rep(let rep):
             switch phase {
-            case .ready:
-                setStartedAt = rep.start
-                liveReps = [rep]
-                phase = .lifting
-                Haptics.rep()
             case .lifting:
                 liveReps.append(rep)
                 Haptics.rep()
-            case .resting:
-                // Two reps while resting = the lifter started the next set without touching the watch.
+            case .ready, .resting:
+                // Two reps in a row start the set hands-free. One lone "rep" is usually walking to the
+                // bench or picking up the weights, so it is held back until a second one confirms it.
+                if let previous = restReps.last, rep.start.timeIntervalSince(previous.end) > 6 { restReps = [] }
                 restReps.append(rep)
                 if restReps.count >= 2 {
                     cancelRest()
+                    newRecords = []
                     setStartedAt = restReps[0].start
                     liveReps = restReps
                     restReps = []
@@ -274,7 +285,12 @@ final class StrengthWorkoutController: NSObject {
             }
             publish()
         case .setEnded(let lastRepEnd):
-            guard phase == .lifting else { return }
+            guard phase == .lifting else {
+                // Stray movement ended a "set" that never started: re-arm so the real set is still counted.
+                restReps = []
+                if let currentExercise, canCountReps, phase == .ready || phase == .resting { motion.arm(for: currentExercise.pattern) }
+                return
+            }
             Task {
                 let reps = await motion.finish()
                 closeSet(reps: reps.isEmpty ? liveReps : reps, end: lastRepEnd, reason: .autoDetected)
@@ -282,8 +298,10 @@ final class StrengthWorkoutController: NSObject {
         }
     }
 
-    private func closeSet(reps: [TimedRep], end: Date, reason: SetEndReason) {
+    private func closeSet(reps allReps: [TimedRep], end: Date, reason: SetEndReason) {
         guard let currentExercise else { return }
+        // Drop stray reps from before the set began (e.g. picking the dumbbells up).
+        let reps = setStartedAt.map { start in allReps.filter { $0.start >= start.addingTimeInterval(-0.5) } } ?? allReps
         let start = setStartedAt ?? reps.first?.start ?? end.addingTimeInterval(-30)
         var metrics = SetMetrics(
             heartRateAtStart: heartRate(at: start),
@@ -301,7 +319,9 @@ final class StrengthWorkoutController: NSObject {
         let suggested = LoadAdvisor.suggestedWeight(currentSets: current, previousSets: previous, unit: unit) ?? 0
 
         let id = UUID()
-        pending = PendingSet(setID: id, detectedReps: reps.count, suggestedWeight: suggested,
+        // Untracked movements start the reps field from the last set instead of zero.
+        let repGuess = canCountReps ? reps.count : (loggedSets.last?.reps ?? 10)
+        pending = PendingSet(setID: id, detectedReps: repGuess, suggestedWeight: suggested,
                              durationSeconds: end.timeIntervalSince(start), grind: metrics.grind)
         pendingTimes = (start, end, reason, metrics, reps)
         liveReps = reps
@@ -379,11 +399,13 @@ final class StrengthWorkoutController: NSObject {
 
     var snapshot: LiveSnapshot? {
         guard let session else { return nil }
-        return LiveSnapshot(sessionID: session.id, dayTitle: dayTitle, startedAt: startedAt ?? session.startedAt, phase: phase, unit: unit,
+        var snap = LiveSnapshot(sessionID: session.id, dayTitle: dayTitle, startedAt: startedAt ?? session.startedAt, phase: phase, unit: unit,
                             heartRate: heartRate, activeEnergyKcal: activeEnergy, exerciseID: currentExercise?.id,
                             exerciseName: currentExercise?.name, setNumber: setNumber, liveReps: liveReps.count, pending: pending,
                             loggedSets: loggedSets, restEndsAt: restEndsAt, plannedExerciseIDs: plannedExercises.map(\.id),
                             completedExerciseIDs: completedExerciseIDs)
+        snap.lastSetRecords = newRecords.isEmpty ? nil : newRecords.map(\.kind)
+        return snap
     }
 
     private func publish() {

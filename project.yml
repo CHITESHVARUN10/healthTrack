@@ -25,6 +25,7 @@ targets:
     platform: iOS
     sources:
       - path: iOSApp
+      - path: Design
     dependencies:
       - package: WatchTrackKit
       - target: WatchTrackWatch
@@ -42,9 +43,14 @@ targets:
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        UIBackgroundModes: [workout-processing]
+        UIBackgroundModes: [workout-processing, location]
+        NSLocationWhenInUseUsageDescription: WatchTrack uses GPS during phone workouts to measure distance, pace and sprints.
         NSHealthShareUsageDescription: WatchTrack reads heart rate and resting heart rate to measure how hard each set was.
-        NSHealthUpdateUsageDescription: WatchTrack saves your strength and cardio workouts to Health.
+        NSHealthUpdateUsageDescription: WatchTrack saves your workouts, weigh-ins and height to Health.
+        NSCameraUsageDescription: WatchTrack uses the camera for progress photos and lift videos.
+        NSMicrophoneUsageDescription: WatchTrack records sound with your lift and progress videos.
+        NSPhotoLibraryUsageDescription: WatchTrack shows your progress photos and videos from your library.
+        NSPhotoLibraryAddUsageDescription: WatchTrack saves progress photos and videos to a WatchTrack album in Photos.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.watchtrack.app
@@ -56,6 +62,7 @@ targets:
     platform: watchOS
     sources:
       - path: WatchApp
+      - path: Design
     dependencies:
       - package: WatchTrackKit
     entitlements:

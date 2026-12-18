@@ -57,16 +57,21 @@ final class LiveWorkoutMirror: NSObject {
     }
 
     /// Opens the watch app and starts today's strength workout there.
-    func startOnWatch(activity: HKWorkoutActivityType = .traditionalStrengthTraining) async {
+    func startOnWatch(activity: HKWorkoutActivityType = .traditionalStrengthTraining, indoor: Bool? = nil) async {
         let config = HKWorkoutConfiguration()
         config.activityType = activity
-        config.locationType = activity == .traditionalStrengthTraining ? .indoor : .outdoor
+        config.locationType = (indoor ?? (activity == .traditionalStrengthTraining)) ? .indoor : .outdoor
         do {
             try await health.requestAuthorization()
             try await health.store.startWatchApp(toHandle: config)
         } catch {
             errorMessage = "Couldn't open WatchTrack on your watch: \(error.localizedDescription)"
         }
+    }
+
+    /// Opens the watch app on a cardio mode (outdoor or treadmill).
+    func startOnWatch(_ mode: CardioMode) async {
+        await startOnWatch(activity: mode.isWalking ? .walking : .running, indoor: mode.isIndoor)
     }
 
     private func attach(_ session: HKWorkoutSession) {

@@ -7,9 +7,16 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		002B0E1CCFB6B6ACDF4CD10D /* PhoneCardioTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1A54013C2708BA65C321C38 /* PhoneCardioTracker.swift */; };
 		05936067D4EB5E9015FFBC12 /* WatchRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BBF45417B3ADAAAEC4D8F0C /* WatchRootView.swift */; };
 		0D1DBBAAF6183341BD0F7E76 /* MotionTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 980F9AD62A7374A485BE73E6 /* MotionTracker.swift */; };
 		1F75A6789095C6EB47C1D563 /* WatchTrackWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = A00B15FED2FFFE4593A4BCA1 /* WatchTrackWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		27D9836A87FB4B6D7D26A0FA /* MediaLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF928C696CF5D2610658DFB1 /* MediaLibrary.swift */; };
+		4118976B6853FF40CF2592F9 /* DemoData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55467951C4345C2BE65C2F40 /* DemoData.swift */; };
+		4242DF81241629D3CA969332 /* BodyTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A9EF62DC4F47A065C8588D6 /* BodyTracker.swift */; };
+		46B5D66C340AFF915D18E8EE /* TodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C1F8BD26125A0A18A8124C /* TodayView.swift */; };
+		515EFBDED868BA02B3BAD4AE /* TrainingStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 765F507B7900A7221CC12EB0 /* TrainingStyle.swift */; };
+		54A7DB9462D908A4C8BEC993 /* PoseCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82F4CD4D34A149BB5F02D39B /* PoseCamera.swift */; };
 		5FB9B84517EBEE9986C2C046 /* WatchTrackKit in Frameworks */ = {isa = PBXBuildFile; productRef = BB34C136C251564E60BDD656 /* WatchTrackKit */; };
 		6C630A85556DE315E1C6905D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4AE8E7D8DC288DBBAF655938 /* Assets.xcassets */; };
 		6E30BFE43795E32A1E00E914 /* LiveWorkoutMirror.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB8F7ED0B2344009C5C1C52D /* LiveWorkoutMirror.swift */; };
@@ -18,8 +25,17 @@
 		89479445E4EC9B0095F33A3C /* PhoneRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC9E4FE0919582A3F4D8C536 /* PhoneRootView.swift */; };
 		89AC8F551846FBE32F78596C /* StrengthWorkoutController.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE1F2B6C7FF151A6C82FD482 /* StrengthWorkoutController.swift */; };
 		9DDBF674293541980B19F018 /* WatchTrackWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D850C1ECE6944C816BA70082 /* WatchTrackWatchApp.swift */; };
+		B6365E2E0FD1441983736D13 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 226BF57A08FD497758B090B0 /* SettingsView.swift */; };
+		C370C982BD5882A1A42C04DE /* WatchCardio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3839D659A7C64CEDC938AAB6 /* WatchCardio.swift */; };
+		C3842C488AE8666C5083A264 /* TrainingStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 765F507B7900A7221CC12EB0 /* TrainingStyle.swift */; };
 		C59180546DF7C7830A7FE59F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1CA35D35E1D0DEF447E151C9 /* Assets.xcassets */; };
+		C7734C481C6C575CCF380DF1 /* WatchStrength.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9951A97ACF2E310A58862485 /* WatchStrength.swift */; };
 		D2E47260BC34C61EA24D08CC /* WatchTrackApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7110EE30B60B66CF09BD1DD /* WatchTrackApp.swift */; };
+		D473181787FCB97D33721203 /* HistoryScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53A80B324B0623B45D7E6D84 /* HistoryScreen.swift */; };
+		DC760A2FCC499F14A973BD54 /* MirroredWorkout.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0B29C18911BBB19311F3A54 /* MirroredWorkout.swift */; };
+		DC7DCE0AA85F1BDDA17DD442 /* ProgressScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4850065FC247B15ECBC03F2F /* ProgressScreen.swift */; };
+		E0FB6D7A67322A1B88EB171A /* SplitSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B6733C10558131C081E78D8 /* SplitSetup.swift */; };
+		E2055D3B1C55C4E2BBD49393 /* PhoneCardio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37008C8BB8FB1BB1EAC480C0 /* PhoneCardio.swift */; };
 		E46217ED39834DC387B024A6 /* WatchTrackKit in Frameworks */ = {isa = PBXBuildFile; productRef = D75AF37821A827225358AC53 /* WatchTrackKit */; };
 /* End PBXBuildFile section */
 
@@ -50,20 +66,35 @@
 /* Begin PBXFileReference section */
 		008E0EAEC2A46A7B155EFB62 /* WatchTrackWatch.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = WatchTrackWatch.entitlements; sourceTree = "<group>"; };
 		1CA35D35E1D0DEF447E151C9 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		226BF57A08FD497758B090B0 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		2B6733C10558131C081E78D8 /* SplitSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplitSetup.swift; sourceTree = "<group>"; };
 		2BBF45417B3ADAAAEC4D8F0C /* WatchRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRootView.swift; sourceTree = "<group>"; };
+		37008C8BB8FB1BB1EAC480C0 /* PhoneCardio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneCardio.swift; sourceTree = "<group>"; };
+		3839D659A7C64CEDC938AAB6 /* WatchCardio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchCardio.swift; sourceTree = "<group>"; };
+		4850065FC247B15ECBC03F2F /* ProgressScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgressScreen.swift; sourceTree = "<group>"; };
 		4AE8E7D8DC288DBBAF655938 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		53A80B324B0623B45D7E6D84 /* HistoryScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryScreen.swift; sourceTree = "<group>"; };
+		55467951C4345C2BE65C2F40 /* DemoData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoData.swift; sourceTree = "<group>"; };
 		5E98BA63EA3805765A8B7837 /* Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Haptics.swift; sourceTree = "<group>"; };
+		765F507B7900A7221CC12EB0 /* TrainingStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrainingStyle.swift; sourceTree = "<group>"; };
 		7D01719BB3289E7BA519C3A2 /* CardioWorkoutController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardioWorkoutController.swift; sourceTree = "<group>"; };
 		7D545DDD66A6CF372A02E4E0 /* WatchTrackKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = WatchTrackKit; path = Packages/WatchTrackKit; sourceTree = SOURCE_ROOT; };
+		82F4CD4D34A149BB5F02D39B /* PoseCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PoseCamera.swift; sourceTree = "<group>"; };
+		8A9EF62DC4F47A065C8588D6 /* BodyTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyTracker.swift; sourceTree = "<group>"; };
 		90987313A3155DCC9AD27668 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		980F9AD62A7374A485BE73E6 /* MotionTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionTracker.swift; sourceTree = "<group>"; };
+		9951A97ACF2E310A58862485 /* WatchStrength.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchStrength.swift; sourceTree = "<group>"; };
 		9A435272E3EC0D4AF081874A /* WatchTrack.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = WatchTrack.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A00B15FED2FFFE4593A4BCA1 /* WatchTrackWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = WatchTrackWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1A54013C2708BA65C321C38 /* PhoneCardioTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneCardioTracker.swift; sourceTree = "<group>"; };
 		B7110EE30B60B66CF09BD1DD /* WatchTrackApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchTrackApp.swift; sourceTree = "<group>"; };
 		C143CF2BC38D40CF30728B4B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		C1C1F8BD26125A0A18A8124C /* TodayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayView.swift; sourceTree = "<group>"; };
 		C5034212DE79E21D920F4371 /* WatchTrack.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = WatchTrack.entitlements; sourceTree = "<group>"; };
+		D0B29C18911BBB19311F3A54 /* MirroredWorkout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MirroredWorkout.swift; sourceTree = "<group>"; };
 		D850C1ECE6944C816BA70082 /* WatchTrackWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchTrackWatchApp.swift; sourceTree = "<group>"; };
 		DE1F2B6C7FF151A6C82FD482 /* StrengthWorkoutController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrengthWorkoutController.swift; sourceTree = "<group>"; };
+		EF928C696CF5D2610658DFB1 /* MediaLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaLibrary.swift; sourceTree = "<group>"; };
 		FB8F7ED0B2344009C5C1C52D /* LiveWorkoutMirror.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveWorkoutMirror.swift; sourceTree = "<group>"; };
 		FC9E4FE0919582A3F4D8C536 /* PhoneRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneRootView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -117,6 +148,14 @@
 			path = Engine;
 			sourceTree = "<group>";
 		};
+		474B04B41D6172276681FB8D /* Design */ = {
+			isa = PBXGroup;
+			children = (
+				765F507B7900A7221CC12EB0 /* TrainingStyle.swift */,
+			);
+			path = Design;
+			sourceTree = "<group>";
+		};
 		4FFD92B162DC34C18E675F2D /* Resources */ = {
 			isa = PBXGroup;
 			children = (
@@ -130,7 +169,14 @@
 		6036E274B224E09869FEBE7C /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				53A80B324B0623B45D7E6D84 /* HistoryScreen.swift */,
+				D0B29C18911BBB19311F3A54 /* MirroredWorkout.swift */,
+				37008C8BB8FB1BB1EAC480C0 /* PhoneCardio.swift */,
 				FC9E4FE0919582A3F4D8C536 /* PhoneRootView.swift */,
+				4850065FC247B15ECBC03F2F /* ProgressScreen.swift */,
+				226BF57A08FD497758B090B0 /* SettingsView.swift */,
+				2B6733C10558131C081E78D8 /* SplitSetup.swift */,
+				C1C1F8BD26125A0A18A8124C /* TodayView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -149,6 +195,7 @@
 		6458CF86E30C7A650DCDBDC2 = {
 			isa = PBXGroup;
 			children = (
+				474B04B41D6172276681FB8D /* Design */,
 				B049FA87DB127E622C9CA405 /* iOSApp */,
 				D35C0DED41A6DD98B12F89A8 /* Packages */,
 				611DAD58F9D89B0DB4BAE47A /* WatchApp */,
@@ -172,6 +219,14 @@
 			path = Live;
 			sourceTree = "<group>";
 		};
+		9EEB0802A00BF674C2050919 /* Debug */ = {
+			isa = PBXGroup;
+			children = (
+				55467951C4345C2BE65C2F40 /* DemoData.swift */,
+			);
+			path = Debug;
+			sourceTree = "<group>";
+		};
 		ABAA12F9DAC4F834B7074A73 /* Products */ = {
 			isa = PBXGroup;
 			children = (
@@ -184,7 +239,9 @@
 		AF40000D3F062A8CF8DFA7CD /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				3839D659A7C64CEDC938AAB6 /* WatchCardio.swift */,
 				2BBF45417B3ADAAAEC4D8F0C /* WatchRootView.swift */,
+				9951A97ACF2E310A58862485 /* WatchStrength.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -193,11 +250,24 @@
 			isa = PBXGroup;
 			children = (
 				278570F038B40BDD45E57716 /* App */,
+				9EEB0802A00BF674C2050919 /* Debug */,
 				865B534A2037785AFD37F987 /* Live */,
 				41D84D47920C021D73003F9C /* Resources */,
+				BA409C6CEF63C3C6FF253052 /* Services */,
 				6036E274B224E09869FEBE7C /* Views */,
 			);
 			path = iOSApp;
+			sourceTree = "<group>";
+		};
+		BA409C6CEF63C3C6FF253052 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				8A9EF62DC4F47A065C8588D6 /* BodyTracker.swift */,
+				EF928C696CF5D2610658DFB1 /* MediaLibrary.swift */,
+				A1A54013C2708BA65C321C38 /* PhoneCardioTracker.swift */,
+				82F4CD4D34A149BB5F02D39B /* PoseCamera.swift */,
+			);
+			path = Services;
 			sourceTree = "<group>";
 		};
 		D35C0DED41A6DD98B12F89A8 /* Packages */ = {
@@ -323,7 +393,10 @@
 				6F368C7DD25FD761C3148BE0 /* Haptics.swift in Sources */,
 				0D1DBBAAF6183341BD0F7E76 /* MotionTracker.swift in Sources */,
 				89AC8F551846FBE32F78596C /* StrengthWorkoutController.swift in Sources */,
+				C3842C488AE8666C5083A264 /* TrainingStyle.swift in Sources */,
+				C370C982BD5882A1A42C04DE /* WatchCardio.swift in Sources */,
 				05936067D4EB5E9015FFBC12 /* WatchRootView.swift in Sources */,
+				C7734C481C6C575CCF380DF1 /* WatchStrength.swift in Sources */,
 				9DDBF674293541980B19F018 /* WatchTrackWatchApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -332,8 +405,21 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				4242DF81241629D3CA969332 /* BodyTracker.swift in Sources */,
+				4118976B6853FF40CF2592F9 /* DemoData.swift in Sources */,
+				D473181787FCB97D33721203 /* HistoryScreen.swift in Sources */,
 				6E30BFE43795E32A1E00E914 /* LiveWorkoutMirror.swift in Sources */,
+				27D9836A87FB4B6D7D26A0FA /* MediaLibrary.swift in Sources */,
+				DC760A2FCC499F14A973BD54 /* MirroredWorkout.swift in Sources */,
+				E2055D3B1C55C4E2BBD49393 /* PhoneCardio.swift in Sources */,
+				002B0E1CCFB6B6ACDF4CD10D /* PhoneCardioTracker.swift in Sources */,
 				89479445E4EC9B0095F33A3C /* PhoneRootView.swift in Sources */,
+				54A7DB9462D908A4C8BEC993 /* PoseCamera.swift in Sources */,
+				DC7DCE0AA85F1BDDA17DD442 /* ProgressScreen.swift in Sources */,
+				B6365E2E0FD1441983736D13 /* SettingsView.swift in Sources */,
+				E0FB6D7A67322A1B88EB171A /* SplitSetup.swift in Sources */,
+				46B5D66C340AFF915D18E8EE /* TodayView.swift in Sources */,
+				515EFBDED868BA02B3BAD4AE /* TrainingStyle.swift in Sources */,
 				D2E47260BC34C61EA24D08CC /* WatchTrackApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

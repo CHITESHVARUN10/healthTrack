@@ -15,7 +15,10 @@ public final class HealthService {
         [HKObjectType.workoutType(),
          HKQuantityType(.activeEnergyBurned),
          HKQuantityType(.distanceWalkingRunning),
-         HKQuantityType(.heartRate)]
+         HKQuantityType(.heartRate),
+         HKQuantityType(.bodyMass),
+         HKQuantityType(.height),
+         HKQuantityType(.bodyFatPercentage)]
     }
 
     private var readTypes: Set<HKObjectType> {
@@ -25,6 +28,10 @@ public final class HealthService {
          HKQuantityType(.activeEnergyBurned),
          HKQuantityType(.distanceWalkingRunning),
          HKQuantityType(.runningSpeed),
+         HKQuantityType(.stepCount),
+         HKQuantityType(.bodyMass),
+         HKQuantityType(.height),
+         HKQuantityType(.bodyFatPercentage),
          HKCharacteristicType(.dateOfBirth)]
     }
 
@@ -42,6 +49,79 @@ public final class HealthService {
                                                  sortDescriptors: [SortDescriptor(\.endDate, order: .reverse)], limit: 1)
         let samples = try? await descriptor.result(for: store)
         return samples?.first?.quantity.doubleValue(for: .count().unitDivided(by: .minute()))
+    }
+
+    // MARK: Body
+
+    /// Newest body-weight sample in Health (e.g. from a smart scale), in kg.
+    public func latestBodyMass() async -> (kg: Double, date: Date)? {
+        await latest(.bodyMass, unit: .gramUnit(with: .kilo)).map { ($0.value, $0.date) }
+    }
+
+    public func latestHeightCm() async -> Double? {
+        await latest(.height, unit: .meterUnit(with: .centi))?.value
+    }
+
+    /// Writes a weigh-in to Health so other apps see it too. Failures are ignored (Health is optional).
+    public func save(weightKg: Double?, heightCm: Double?, bodyFatPercent: Double?, date: Date) async {
+        guard isAvailable else { return }
+        var samples: [HKQuantitySample] = []
+        if let weightKg {
+            samples.append(HKQuantitySample(type: HKQuantityType(.bodyMass), quantity: HKQuantity(unit: .gramUnit(with: .kilo), doubleValue: weightKg), start: date, end: date))
+        }
+        if let heightCm {
+            samples.append(HKQuantitySample(type: HKQuantityType(.height), quantity: HKQuantity(unit: .meterUnit(with: .centi), doubleValue: heightCm), start: date, end: date))
+        }
+        if let bodyFatPercent {
+            samples.append(HKQuantitySample(type: HKQuantityType(.bodyFatPercentage), quantity: HKQuantity(unit: .percent(), doubleValue: bodyFatPercent / 100), start: date, end: date))
+        }
+        guard !samples.isEmpty else { return }
+        try? await store.save(samples)
+    }
+
+    // MARK: Steps
+
+    /// Everyday steps come from Health: the watch and phone already count them all day,
+    /// including steps outside workouts. Returns one value per day, oldest first.
+    public func dailySteps(days: Int, now: Date = .now) async -> [(day: Date, steps: Double)] {
+        await dailySums(.stepCount, unit: .count(), days: days, now: now)
+    }
+
+    /// Daily walking + running distance in metres, oldest first.
+    public func dailyWalkingDistance(days: Int, now: Date = .now) async -> [(day: Date, steps: Double)] {
+        await dailySums(.distanceWalkingRunning, unit: .meter(), days: days, now: now)
+    }
+
+    public func steps(from start: Date, to end: Date) async -> Double? {
+        guard isAvailable else { return nil }
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: end)
+        let descriptor = HKStatisticsQueryDescriptor(predicate: .quantitySample(type: HKQuantityType(.stepCount), predicate: predicate), options: .cumulativeSum)
+        return try? await descriptor.result(for: store)?.sumQuantity()?.doubleValue(for: .count())
+    }
+
+    private func dailySums(_ id: HKQuantityTypeIdentifier, unit: HKUnit, days: Int, now: Date) async -> [(day: Date, steps: Double)] {
+        guard isAvailable, days > 0 else { return [] }
+        let calendar = Calendar.current
+        let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+        let start = calendar.date(byAdding: .day, value: -days, to: end) ?? now
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: end)
+        let descriptor = HKStatisticsCollectionQueryDescriptor(
+            predicate: .quantitySample(type: HKQuantityType(id), predicate: predicate),
+            options: .cumulativeSum, anchorDate: start, intervalComponents: DateComponents(day: 1))
+        guard let collection = try? await descriptor.result(for: store) else { return [] }
+        var out: [(day: Date, steps: Double)] = []
+        collection.enumerateStatistics(from: start, to: end) { stats, _ in
+            out.append((stats.startDate, stats.sumQuantity()?.doubleValue(for: unit) ?? 0))
+        }
+        return out
+    }
+
+    private func latest(_ id: HKQuantityTypeIdentifier, unit: HKUnit) async -> (value: Double, date: Date)? {
+        guard isAvailable else { return nil }
+        let descriptor = HKSampleQueryDescriptor(predicates: [.quantitySample(type: HKQuantityType(id))],
+                                                 sortDescriptors: [SortDescriptor(\.endDate, order: .reverse)], limit: 1)
+        guard let sample = try? await descriptor.result(for: store).first else { return nil }
+        return (sample.quantity.doubleValue(for: unit), sample.endDate)
     }
 
     public func birthYear() -> Int? {
