@@ -1,0 +1,82 @@
+name: WatchTrack
+options:
+  bundleIdPrefix: com.watchtrack
+  deploymentTarget:
+    iOS: "26.0"
+    watchOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Set your Apple Developer team here (or in Xcode → Signing & Capabilities).
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+packages:
+  WatchTrackKit:
+    path: Packages/WatchTrackKit
+targets:
+  WatchTrack:
+    type: application
+    platform: iOS
+    sources:
+      - path: iOSApp
+    dependencies:
+      - package: WatchTrackKit
+      - target: WatchTrackWatch
+        embed: true
+    entitlements:
+      path: iOSApp/Resources/WatchTrack.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
+    info:
+      path: iOSApp/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: WatchTrack
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIBackgroundModes: [workout-processing]
+        NSHealthShareUsageDescription: WatchTrack reads heart rate and resting heart rate to measure how hard each set was.
+        NSHealthUpdateUsageDescription: WatchTrack saves your strength and cardio workouts to Health.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.watchtrack.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
+        TARGETED_DEVICE_FAMILY: "1"
+  WatchTrackWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: WatchApp
+    dependencies:
+      - package: WatchTrackKit
+    entitlements:
+      path: WatchApp/Resources/WatchTrackWatch.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
+    info:
+      path: WatchApp/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: WatchTrack
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: com.watchtrack.app
+        WKBackgroundModes: [workout-processing]
+        NSHealthShareUsageDescription: WatchTrack reads heart rate during sets to measure how hard each set was.
+        NSHealthUpdateUsageDescription: WatchTrack saves your strength and cardio workouts to Health.
+        NSMotionUsageDescription: WatchTrack reads wrist motion to count reps and notice when a set ends.
+        NSLocationWhenInUseUsageDescription: WatchTrack uses GPS to measure distance and pace on walks, runs and sprints.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.watchtrack.app.watchkitapp
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "4"

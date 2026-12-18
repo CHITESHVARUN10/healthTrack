@@ -1,0 +1,475 @@
+import Foundation
+import HealthKit
+import SwiftData
+import WatchTrackKit
+
+/// Runs a strength workout on the watch.
+///
+/// Flow: start → choose exercise → reps are counted from wrist motion → the set ends on its own when the
+/// reps stop (or on a tap) → confirm weight and reps → rest while heart-rate recovery is measured →
+/// lifting again starts the next set automatically → … → finish exercise → … → end workout.
+///
+/// The watch is the single authority for a running workout. Every change produces a `LiveSnapshot`
+/// that is mirrored to the phone; the phone answers with `LiveCommand`s, handled by `handle(_:)`.
+@MainActor
+@Observable
+final class StrengthWorkoutController: NSObject {
+    // MARK: Observable state for the UI
+
+    private(set) var phase: LivePhase = .choosingExercise
+    private(set) var isActive = false
+    private(set) var dayTitle = ""
+    private(set) var startedAt: Date?
+    private(set) var heartRate: Double?
+    private(set) var activeEnergy: Double?
+    private(set) var plannedExercises: [ExerciseDefinition] = []
+    private(set) var completedExerciseIDs: [String] = []
+    private(set) var currentExercise: ExerciseDefinition?
+    /// Reps counted so far in the current set.
+    private(set) var liveReps: [TimedRep] = []
+    /// The set waiting for weight/reps confirmation.
+    private(set) var pending: PendingSet?
+    /// Sets logged for the current exercise in this session.
+    private(set) var loggedSets: [LoggedSetSummary] = []
+    private(set) var restEndsAt: Date?
+    private(set) var unit: WeightUnit = .kg
+    private(set) var summary: WorkoutSummary?
+    var errorMessage: String?
+
+    var setNumber: Int { loggedSets.count + 1 }
+    var canCountReps: Bool { currentExercise?.pattern.isTrackable ?? false }
+
+    // MARK: Private
+
+    private let container: ModelContainer
+    private let motion = MotionTracker()
+    private var hkSession: HKWorkoutSession?
+    private var builder: HKLiveWorkoutBuilder?
+    private var session: WorkoutSession?
+    private var entry: ExerciseEntry?
+    private var profile = AthleteProfile.load()
+    private var heartSamples: [(date: Date, bpm: Double)] = []
+    private var setStartedAt: Date?
+    private var pendingTimes: (start: Date, end: Date, reason: SetEndReason, metrics: SetMetrics, reps: [TimedRep])?
+    /// Reps seen while resting; two in a row start the next set hands-free.
+    private var restReps: [TimedRep] = []
+    private var restTask: Task<Void, Never>?
+
+    private var writer: SessionWriter { SessionWriter(context: container.mainContext) }
+    private var queries: TrainingQueries { TrainingQueries(context: container.mainContext) }
+
+    init(container: ModelContainer) {
+        self.container = container
+        super.init()
+        motion.onEvent = { [weak self] event in self?.handle(motion: event) }
+    }
+
+    // MARK: - Lifecycle
+
+    /// Starts a workout for a split day (or an empty free session when `day` is nil).
+    func start(day: SplitDay?, split: TrainingSplit?) async {
+        guard !isActive else { return }
+        errorMessage = nil
+        let health = HealthService.shared
+        do { try await health.requestAuthorization() } catch { errorMessage = "Health access is needed to read heart rate." }
+        profile = await health.refresh(AthleteProfile.load())
+        profile.save()
+        unit = profile.unit
+
+        let title = day?.title ?? "Free session"
+        dayTitle = title
+        plannedExercises = (day?.exerciseIDs ?? []).compactMap(queries.exercise(id:))
+        completedExerciseIDs = []
+        heartSamples = []
+        summary = nil
+        let now = Date.now
+        startedAt = now
+        session = writer.startSession(dayTitle: title, splitID: split?.id, dayIndex: day?.index, source: .watch, at: now)
+
+        let config = HKWorkoutConfiguration()
+        config.activityType = .traditionalStrengthTraining
+        config.locationType = .indoor
+        do {
+            let hk = try HKWorkoutSession(healthStore: health.store, configuration: config)
+            let builder = hk.associatedWorkoutBuilder()
+            builder.dataSource = HKLiveWorkoutDataSource(healthStore: health.store, workoutConfiguration: config)
+            hk.delegate = self
+            builder.delegate = self
+            self.hkSession = hk
+            self.builder = builder
+            hk.startActivity(with: now)
+            try await builder.beginCollection(at: now)
+            // Mirror to the iPhone so it can show the set live and send weights back.
+            try? await hk.startMirroringToCompanionDevice()
+        } catch {
+            errorMessage = "Couldn't start the workout session: \(error.localizedDescription)"
+        }
+        isActive = true
+        phase = .choosingExercise
+        Haptics.started()
+        publish()
+    }
+
+    func selectExercise(_ exercise: ExerciseDefinition) {
+        guard let session, phase != .logging else { return }
+        cancelRest()
+        currentExercise = exercise
+        entry = writer.entry(for: exercise, in: session)
+        loggedSets = (entry?.orderedSets ?? []).map { LoggedSetSummary(reps: $0.reps, weight: $0.weight, grind: $0.metrics?.grind) }
+        if !plannedExercises.contains(where: { $0.id == exercise.id }) { plannedExercises.append(exercise) }
+        liveReps = []
+        restReps = []
+        setStartedAt = nil
+        phase = .ready
+        if exercise.pattern.isTrackable { motion.arm(for: exercise.pattern) } else { motion.stop() }
+        publish()
+    }
+
+    /// Manual start, for movements the watch cannot count (leg press, planks) or when the lifter prefers to tap.
+    func startSet() {
+        guard phase == .ready || phase == .resting else { return }
+        cancelRest()
+        setStartedAt = .now
+        liveReps = []
+        phase = .lifting
+        publish()
+    }
+
+    /// Manual end. The watch also ends sets on its own when the reps stop.
+    func endSet() async {
+        guard phase == .lifting || (phase == .ready && !liveReps.isEmpty) else { return }
+        let reps = canCountReps ? await motion.finish() : []
+        closeSet(reps: reps.isEmpty ? liveReps : reps, end: .now, reason: .manual)
+    }
+
+    func logPendingSet(weight: Double, reps: Int, feltEffort: Int?) {
+        guard let pending, let times = pendingTimes, let entry, let session else { return }
+        writer.addSet(to: entry, id: pending.setID, startedAt: times.start, endedAt: times.end, reps: reps,
+                      detectedReps: canCountReps ? times.reps.count : nil, weight: weight, unit: unit,
+                      feltEffort: feltEffort, endReason: times.reason, metrics: times.metrics)
+        SyncEngine.shared.send(writer.commit(session))
+        loggedSets.append(LoggedSetSummary(reps: reps, weight: weight, grind: times.metrics.grind))
+        Haptics.saved()
+        scheduleRecoveryMeasurement(setID: pending.setID, start: times.start, end: times.end)
+        self.pending = nil
+        pendingTimes = nil
+        beginRest()
+    }
+
+    func discardPendingSet() {
+        guard pending != nil else { return }
+        pending = nil
+        pendingTimes = nil
+        liveReps = []
+        phase = .ready
+        if let currentExercise, canCountReps { motion.arm(for: currentExercise.pattern) }
+        publish()
+    }
+
+    func skipRest() {
+        guard phase == .resting else { return }
+        cancelRest()
+        phase = .ready
+        publish()
+    }
+
+    func finishExercise() {
+        if pending != nil, let suggested = pending?.suggestedWeight, let reps = pending?.detectedReps {
+            logPendingSet(weight: suggested, reps: reps, feltEffort: nil)
+        }
+        cancelRest()
+        motion.stop()
+        if let currentExercise, !loggedSets.isEmpty, !completedExerciseIDs.contains(currentExercise.id) {
+            completedExerciseIDs.append(currentExercise.id)
+        }
+        currentExercise = nil
+        entry = nil
+        loggedSets = []
+        liveReps = []
+        phase = .choosingExercise
+        publish()
+    }
+
+    func endWorkout() async {
+        guard isActive, let session else { return }
+        if let pending { logPendingSet(weight: pending.suggestedWeight, reps: pending.detectedReps, feltEffort: nil) }
+        cancelRest()
+        motion.stop()
+        let end = Date.now
+        hkSession?.end()
+        var avg: Double?, max: Double?, kcal: Double?
+        if let builder {
+            try? await builder.endCollection(at: end)
+            _ = try? await builder.finishWorkout()
+            avg = builder.statistics(for: HKQuantityType(.heartRate))?.averageQuantity()?.doubleValue(for: .beatsPerMinute)
+            max = builder.statistics(for: HKQuantityType(.heartRate))?.maximumQuantity()?.doubleValue(for: .beatsPerMinute)
+            kcal = builder.statistics(for: HKQuantityType(.activeEnergyBurned))?.sumQuantity()?.doubleValue(for: .kilocalorie())
+        }
+        // Drop exercises that were opened but never logged.
+        for e in session.entries where e.sets.isEmpty { container.mainContext.delete(e) }
+        writer.finish(session, at: end, averageHeartRate: avg ?? heartSamples.map(\.bpm).average,
+                      maxHeartRate: max ?? heartSamples.map(\.bpm).max(), activeEnergyKcal: kcal)
+        SyncEngine.shared.send(writer.commit(session))
+        summary = WorkoutSummary(session: session)
+        send(.ended(sessionID: session.id))
+        phase = .finished
+        isActive = false
+        hkSession = nil
+        builder = nil
+        self.session = nil
+        currentExercise = nil
+    }
+
+    /// Clears the summary after it has been shown.
+    func dismissSummary() {
+        summary = nil
+        phase = .choosingExercise
+    }
+
+    // MARK: - Commands from the phone
+
+    func handle(_ command: LiveCommand) {
+        switch command {
+        case .selectExercise(let id):
+            if let def = queries.exercise(id: id) { selectExercise(def) }
+        case .startSet: startSet()
+        case .endSet: Task { await endSet() }
+        case .logSet(let setID, let weight, let reps, let felt):
+            if pending?.setID == setID { logPendingSet(weight: weight, reps: reps, feltEffort: felt) }
+        case .discardSet(let setID):
+            if pending?.setID == setID { discardPendingSet() }
+        case .skipRest: skipRest()
+        case .finishExercise: finishExercise()
+        case .endWorkout: Task { await endWorkout() }
+        }
+    }
+
+    // MARK: - Motion
+
+    private func handle(motion event: MotionEvent) {
+        switch event {
+        case .rep(let rep):
+            switch phase {
+            case .ready:
+                setStartedAt = rep.start
+                liveReps = [rep]
+                phase = .lifting
+                Haptics.rep()
+            case .lifting:
+                liveReps.append(rep)
+                Haptics.rep()
+            case .resting:
+                // Two reps while resting = the lifter started the next set without touching the watch.
+                restReps.append(rep)
+                if restReps.count >= 2 {
+                    cancelRest()
+                    setStartedAt = restReps[0].start
+                    liveReps = restReps
+                    restReps = []
+                    phase = .lifting
+                    Haptics.rep()
+                }
+            default:
+                return
+            }
+            publish()
+        case .setEnded(let lastRepEnd):
+            guard phase == .lifting else { return }
+            Task {
+                let reps = await motion.finish()
+                closeSet(reps: reps.isEmpty ? liveReps : reps, end: lastRepEnd, reason: .autoDetected)
+            }
+        }
+    }
+
+    private func closeSet(reps: [TimedRep], end: Date, reason: SetEndReason) {
+        guard let currentExercise else { return }
+        let start = setStartedAt ?? reps.first?.start ?? end.addingTimeInterval(-30)
+        var metrics = SetMetrics(
+            heartRateAtStart: heartRate(at: start),
+            heartRatePeak: peakHeartRate(from: start, to: end.addingTimeInterval(10)),
+            heartRateAtEnd: heartRate(at: end),
+            repDurations: reps.map(\.duration),
+            repAmplitudes: reps.map(\.amplitude),
+            repTremor: reps.map(\.tremor)
+        )
+        metrics.grind = Effort.grind(metrics: metrics, profile: profile)
+
+        let previous = queries.previousSets(exerciseID: currentExercise.id, excluding: session?.id)
+            .map { (weight: $0.unit.convert($0.weight, to: unit), reps: $0.reps, grind: $0.metrics?.grind) }
+        let current = loggedSets.map { (weight: $0.weight, reps: $0.reps, grind: $0.grind) }
+        let suggested = LoadAdvisor.suggestedWeight(currentSets: current, previousSets: previous, unit: unit) ?? 0
+
+        let id = UUID()
+        pending = PendingSet(setID: id, detectedReps: reps.count, suggestedWeight: suggested,
+                             durationSeconds: end.timeIntervalSince(start), grind: metrics.grind)
+        pendingTimes = (start, end, reason, metrics, reps)
+        liveReps = reps
+        phase = .logging
+        Haptics.setEnded()
+        publish()
+    }
+
+    // MARK: - Rest & recovery
+
+    private func beginRest() {
+        phase = .resting
+        restReps = []
+        let ends = Date.now.addingTimeInterval(TimeInterval(profile.defaultRestSeconds))
+        restEndsAt = ends
+        if let currentExercise, canCountReps { motion.arm(for: currentExercise.pattern) }
+        restTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(ends.timeIntervalSinceNow, 0)))
+            guard !Task.isCancelled, let self, self.phase == .resting else { return }
+            Haptics.restOver()
+            self.restEndsAt = nil
+            self.phase = .ready
+            self.publish()
+        }
+        publish()
+    }
+
+    private func cancelRest() {
+        restTask?.cancel()
+        restTask = nil
+        restEndsAt = nil
+    }
+
+    /// 60 s after a set, record how far heart rate has fallen from its peak and refine the grind score.
+    private func scheduleRecoveryMeasurement(setID: UUID, start: Date, end: Date) {
+        guard let session else { return }
+        Task { [weak self, session] in
+            try? await Task.sleep(for: .seconds(max(end.addingTimeInterval(62).timeIntervalSinceNow, 0)))
+            guard let self else { return }
+            guard let set = session.entries.flatMap(\.sets).first(where: { $0.id == setID }), var metrics = set.metrics else { return }
+            // Heart rate lags effort by several seconds, so take the peak up to 20 s after the set.
+            let peak = self.peakHeartRate(from: start, to: end.addingTimeInterval(20)) ?? metrics.heartRatePeak
+            metrics.heartRatePeak = peak
+            if let peak, let later = self.heartRate(at: end.addingTimeInterval(60)), self.heartSamples.last.map({ $0.date >= end.addingTimeInterval(50) }) == true {
+                metrics.heartRateRecovery60 = max(peak - later, 0)
+            }
+            metrics.grind = Effort.grind(metrics: metrics, profile: self.profile)
+            set.metrics = metrics
+            SyncEngine.shared.send(self.writer.commit(session))
+        }
+    }
+
+    // MARK: - Heart rate helpers
+
+    private func heartRate(at date: Date) -> Double? {
+        heartSamples.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }?.bpm
+    }
+
+    private func peakHeartRate(from: Date, to: Date) -> Double? {
+        heartSamples.filter { $0.date >= from && $0.date <= to }.map(\.bpm).max() ?? heartRate(at: to)
+    }
+
+    fileprivate func receive(heartRate bpm: Double, at date: Date) {
+        heartSamples.append((date, bpm))
+        if heartSamples.count > 4000 { heartSamples.removeFirst(1000) }
+        heartRate = bpm
+        publish()
+    }
+
+    fileprivate func receive(energy: Double) {
+        activeEnergy = energy
+    }
+
+    // MARK: - Live mirroring
+
+    var snapshot: LiveSnapshot? {
+        guard let session else { return nil }
+        return LiveSnapshot(sessionID: session.id, dayTitle: dayTitle, startedAt: startedAt ?? session.startedAt, phase: phase, unit: unit,
+                            heartRate: heartRate, activeEnergyKcal: activeEnergy, exerciseID: currentExercise?.id,
+                            exerciseName: currentExercise?.name, setNumber: setNumber, liveReps: liveReps.count, pending: pending,
+                            loggedSets: loggedSets, restEndsAt: restEndsAt, plannedExerciseIDs: plannedExercises.map(\.id),
+                            completedExerciseIDs: completedExerciseIDs)
+    }
+
+    private func publish() {
+        guard let snapshot else { return }
+        send(.snapshot(snapshot))
+    }
+
+    private func send(_ message: LiveMessage) {
+        guard let data = try? message.encoded() else { return }
+        if let hkSession {
+            Task {
+                do { try await hkSession.sendToRemoteWorkoutSession(data: data) }
+                catch { SyncEngine.shared.sendLive(message) }
+            }
+        } else {
+            SyncEngine.shared.sendLive(message)
+        }
+    }
+}
+
+// MARK: - HealthKit delegates
+
+extension StrengthWorkoutController: HKWorkoutSessionDelegate, HKLiveWorkoutBuilderDelegate {
+    nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didChangeTo toState: HKWorkoutSessionState,
+                                    from fromState: HKWorkoutSessionState, date: Date) {}
+
+    nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: Error) {
+        let message = error.localizedDescription
+        Task { @MainActor in self.errorMessage = message }
+    }
+
+    nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didReceiveDataFromRemoteWorkoutSession data: [Data]) {
+        let commands = data.compactMap { try? LiveMessage.decode($0) }
+        Task { @MainActor in
+            for case .command(let command) in commands { self.handle(command) }
+        }
+    }
+
+    nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didDisconnectFromRemoteDeviceWithError error: Error?) {}
+
+    nonisolated func workoutBuilderDidCollectEvent(_ workoutBuilder: HKLiveWorkoutBuilder) {}
+
+    nonisolated func workoutBuilder(_ workoutBuilder: HKLiveWorkoutBuilder, didCollectDataOf collectedTypes: Set<HKSampleType>) {
+        let hrType = HKQuantityType(.heartRate)
+        let energyType = HKQuantityType(.activeEnergyBurned)
+        var heart: (Double, Date)?
+        var energy: Double?
+        if collectedTypes.contains(hrType), let stats = workoutBuilder.statistics(for: hrType),
+           let q = stats.mostRecentQuantity() {
+            heart = (q.doubleValue(for: .beatsPerMinute), stats.mostRecentQuantityDateInterval()?.end ?? .now)
+        }
+        if collectedTypes.contains(energyType) {
+            energy = workoutBuilder.statistics(for: energyType)?.sumQuantity()?.doubleValue(for: .kilocalorie())
+        }
+        Task { @MainActor in
+            if let heart { self.receive(heartRate: heart.0, at: heart.1) }
+            if let energy { self.receive(energy: energy) }
+        }
+    }
+}
+
+// MARK: - Summary
+
+struct WorkoutSummary: Hashable {
+    var title: String
+    var duration: TimeInterval
+    var exercises: Int
+    var sets: Int
+    var volume: Double
+    var averageGrind: Double?
+    var averageHeartRate: Double?
+    var activeEnergy: Double?
+
+    init(session: WorkoutSession) {
+        let sets = session.entries.flatMap(\.sets)
+        title = session.dayTitle
+        duration = (session.endedAt ?? .now).timeIntervalSince(session.startedAt)
+        exercises = session.entries.filter { !$0.sets.isEmpty }.count
+        self.sets = sets.count
+        volume = sets.reduce(0) { $0 + $1.weight * Double($1.reps) }
+        averageGrind = sets.compactMap { $0.metrics?.grind }.average
+        averageHeartRate = session.averageHeartRate
+        activeEnergy = session.activeEnergyKcal
+    }
+}
+
+extension Array where Element == Double {
+    var average: Double? { isEmpty ? nil : reduce(0, +) / Double(count) }
+}
