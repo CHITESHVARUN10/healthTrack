@@ -8,7 +8,7 @@ struct BodyScreen: View {
     @Environment(PhoneAppModel.self) private var model
     @Environment(BodyTracker.self) private var tracker
     @Query(sort: \BodyMeasurement.date, order: .reverse) private var rows: [BodyMeasurement]
-    @State private var photos = false
+    @State private var section = 0
     @State private var comparing = false
     @State private var weighing = false
     @State private var deleting: BodyMeasurement?
@@ -17,15 +17,16 @@ struct BodyScreen: View {
     var body: some View {
         NavigationStack {
             LogPage {
-                Picker("Body", selection: $photos) {
-                    Text("Measurements").tag(false)
-                    Text("Photos").tag(true)
+                Picker("Body", selection: $section) {
+                    Text("Weight").tag(0)
+                    Text("Tape").tag(1)
+                    Text("Photos").tag(2)
                 }.pickerStyle(.segmented)
-                if photos { MediaTimeline(comparing: $comparing) } else { measurements }
+                if section == 1 { TapeMeasurements() } else if section == 2 { MediaTimeline(comparing: $comparing) } else { measurements }
             }
             .navigationTitle("Body")
             .toolbar {
-                if !photos {
+                if section == 0 {
                     Button("Weigh in", systemImage: "plus") { weighing = true }.labelStyle(.titleAndIcon)
                 }
             }
@@ -38,7 +39,8 @@ struct BodyScreen: View {
             .onAppear {
                 guard !reviewed else { return }
                 reviewed = true
-                photos = Review.isOneOf("photos", "compare", "overlay", "camera", "video", "media", "import")
+                section = Review.isOneOf("photos", "compare", "overlay", "camera", "video", "media", "import") ? 2 : 0
+                if Review.isOneOf("measure", "measureGuide", "measureParts", "measureSummary", "measureSite", "measureHow", "measureHistory", "measureEdit") { section = 1 }
                 weighing = Review.isOneOf("weigh")
                 history = Review.isOneOf("measurements")
                 comparing = Review.isOneOf("compare", "overlay")

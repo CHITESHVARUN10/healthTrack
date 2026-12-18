@@ -13,7 +13,7 @@ enum WatchSample: String, CaseIterable, View {
     case walk, run, treadmill, treadmillWalk = "treadmill-walk", sprint, recovery
     case cardioDim = "cardio-dim", paused, cardioControls = "cardio-controls", intervals
     case runSummary = "run-summary", treadmillSummary = "treadmill-summary", corrected, correction
-    case liftBest = "lift-best", runBest = "run-best", homeLarge = "home-large"
+    case liftBest = "lift-best", runBest = "run-best", homeLarge = "home-large", swap, gps
 
     static var launch: Self? {
         let args = ProcessInfo.processInfo.arguments
@@ -46,13 +46,14 @@ enum WatchSample: String, CaseIterable, View {
 
     @ViewBuilder private var face: some View {
         switch self {
-        case .home, .homeLarge, .restDay, .free:
-            let plan = TodayPlan(title: self == .free ? nil : self == .restDay ? "Recovery" : "Push",
+        case .home, .homeLarge, .restDay, .free, .swap:
+            let plan = TodayPlan(title: self == .free ? nil : self == .restDay ? "Recovery" : self == .swap ? "Legs & abs" : "Push",
                                  index: self == .free ? nil : self == .restDay ? 3 : 2,
                                  days: self == .free ? 0 : 7, isRest: self == .restDay,
                                  exercises: self == .free || self == .restDay ? [] : ["Bench press", "Cable fly", "Tricep pushdown"],
                                  previousSets: self == .free || self == .restDay ? nil : 10,
-                                 steps: 8142, week: [true, true, false, true, false, false, false])
+                                 steps: 8142, week: [true, true, false, true, false, false, false],
+                                 swapNote: self == .swap ? "Swapped on iPhone, not Arms" : nil)
             Dashboard(plan: plan, start: {}) { daysView } cardio: { CardioBrowser { _ in } }
         case .days: NavigationStack { daysView }
         case .modes, .treadmillModes:
@@ -75,7 +76,7 @@ enum WatchSample: String, CaseIterable, View {
         case .history: historyView
         case .ready, .manual, .manualLive, .live, .liveDim, .liveLarge, .first, .rest, .restLarge, .best, .restDim:
             WorkoutPages { liftControls } metrics: { liftMetrics } details: { historyView }
-        case .walk, .run, .runLarge, .treadmill, .treadmillWalk, .sprint, .recovery, .paused, .cardioDim:
+        case .walk, .run, .runLarge, .treadmill, .treadmillWalk, .sprint, .recovery, .paused, .cardioDim, .gps:
             WorkoutPages { cardioButtons } metrics: { cardioMetrics } details: { laps }
         case .cardioControls: cardioButtons.padding(.horizontal, W.section).ignoresSafeArea(.container, edges: .vertical)
         case .intervals: laps
@@ -130,7 +131,7 @@ enum WatchSample: String, CaseIterable, View {
         }
         return CardioFace(mode: mode, distance: 3420, pace: mode.isWalking ? 582 : self == .sprint ? 172 : 305,
                           elapsed: mode.isWalking ? 1980 : 1160, pulse: pulse, paused: self == .paused,
-                          sprinting: self == .sprint, completed: 3)
+                          sprinting: self == .sprint, completed: 3, waitingForGPS: self == .gps)
     }
 
     private var laps: some View {

@@ -56,7 +56,9 @@ struct PhoneCardioView: View {
             }
             Text("\(WorkoutFormat.number(cardio.distance / 1000)) km").font(theme.figure(64))
                 .frame(maxWidth: .infinity, alignment: .center)
-            if theme.id == .imprint {
+            if cardio.route.count > 1 {
+                LiveRouteMap(route: cardio.route).frame(height: 240)
+            } else if theme.id == .imprint {
                 PaceWaves(pace: cardio.speed > 0.3 ? 1000 / cardio.speed : nil)
                     .frame(height: 164).padding(.horizontal, -22)
             } else if theme.id == .switchback {

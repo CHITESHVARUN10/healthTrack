@@ -75,10 +75,23 @@ private struct WatchHome: View {
     @State private var selection: UUID?
     @State private var free = false
     @State private var steps: Double?
+    /// For a day picked here that isn't the suggested one: true = just today, false = rotation continues from it.
+    @State private var oneOff: Bool?
+    @State private var asking: UUID?
 
     var body: some View {
         let split = splits.first
-        let day = free ? nil : split?.days.first { $0.id == selection } ?? split.flatMap(model.queries.suggestedDay)
+        let suggested = split.flatMap(model.queries.suggestedDay)
+        let planned = split.flatMap { model.queries.rotationDay(for: $0) }
+        let day = free ? nil : split?.days.first { $0.id == selection } ?? suggested
+        let swapNote: String? = {
+            guard let day, let planned, day.id != planned.id else { return nil }
+            if selection != nil, let oneOff { return oneOff ? "Just today, not \(planned.title)" : "Rotation moves to \(day.title)" }
+            if selection == nil, let split, let swap = split.plan.swap(on: .now), swap.dayID == day.id {
+                return swap.justOnce ? "Swapped on iPhone, not \(planned.title)" : "Swapped on iPhone"
+            }
+            return nil
+        }()
         let last = sessions.first {
             $0.isFinished && !$0.entries.isEmpty && day != nil && day?.split?.day(for: $0)?.id == day?.id
         }
@@ -86,12 +99,13 @@ private struct WatchHome: View {
         let data = TodayPlan(title: day?.title, index: day.flatMap { d in split?.position(of: d) }, days: split?.days.count ?? 0,
                              isRest: day?.isRest ?? false, exercises: names,
                              previousSets: last?.entries.reduce(0) { $0 + $1.sets.count },
-                             steps: steps.map(Int.init), week: week)
+                             steps: steps.map(Int.init), week: week, swapNote: swapNote)
         Dashboard(plan: data) {
             if let day, day.isRest {
                 let writer = SessionWriter(context: model.container.mainContext)
                 let session = writer.startSession(dayTitle: day.title, splitID: split?.id, dayIndex: day.index, dayID: day.id,
-                                                  oneOff: split.map { model.queries.isOneOff(day, in: $0) } ?? false, source: .watch)
+                                                  oneOff: oneOff ?? split.map { model.queries.isOneOff(day, in: $0) } ?? false,
+                                                  source: .watch)
                 writer.finish(session)
                 SyncEngine.shared.send(writer.commit(session))
                 selection = nil
@@ -99,7 +113,7 @@ private struct WatchHome: View {
             } else {
                 busy = true
                 Task {
-                    await model.strength.start(day: day, split: day == nil ? nil : split)
+                    await model.strength.start(day: day, split: day == nil ? nil : split, oneOff: selection == nil ? nil : oneOff)
                     busy = false
                 }
             }
@@ -108,8 +122,14 @@ private struct WatchHome: View {
                 let order = split.rotationDays()
                 DayBrowser(items: order.map { ($0.title, $0.isRest ? "Rest" : "\($0.exerciseIDs.count) exercises") },
                            current: order.firstIndex { $0.id == day?.id }) { chosen in
-                    selection = chosen.map { order[$0].id }
+                    let id = chosen.map { order[$0].id }
                     free = chosen == nil
+                    oneOff = nil
+                    if let id, id != suggested?.id, let planned, id != planned.id {
+                        asking = id
+                    } else {
+                        selection = id == suggested?.id ? nil : id
+                    }
                 }
             }
         } cardio: {
@@ -117,6 +137,13 @@ private struct WatchHome: View {
                 busy = true
                 Task { await model.cardio.start(mode: mode); busy = false }
             }
+        }
+        .confirmationDialog("Change today's day?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+                            titleVisibility: .visible) {
+            Button("Just today") { selection = asking; oneOff = true; asking = nil }
+            Button("Continue rotation from here") { selection = asking; oneOff = false; asking = nil }
+        } message: {
+            if let planned { Text("The plan says \(planned.title). Just today keeps the rotation where it is.") }
         }
         .task(id: phase) {
             if phase == .active {
@@ -144,6 +171,8 @@ struct TodayPlan {
     var previousSets: Int?
     var steps: Int?
     var week: [Bool]
+    /// Shown instead of "Day 2 of 3" when today's day was swapped.
+    var swapNote: String?
 }
 
 struct Dashboard<Days: View, Cardio: View>: View {
@@ -173,7 +202,7 @@ struct Dashboard<Days: View, Cardio: View>: View {
                                 .clipShape(PixelKey())
                         }
                         VStack(alignment: .leading, spacing: 0) {
-                            Text(plan.index.map { "Day \($0 + 1) of \(plan.days)" } ?? "Today").glance(W.note)
+                            Text(plan.swapNote ?? plan.index.map { "Day \($0 + 1) of \(plan.days)" } ?? "Today").glance(W.note)
                                 .foregroundStyle(theme.action)
                             Text(plan.title ?? "Strength").fitLine(theme.heading(36))
                         }.frame(maxWidth: .infinity, alignment: .leading)

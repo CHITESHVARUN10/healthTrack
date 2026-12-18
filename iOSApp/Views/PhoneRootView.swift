@@ -50,9 +50,10 @@ struct PhoneRootView: View {
             let args = ProcessInfo.processInfo.arguments
             if args.contains("-demoData") { DemoData.seed(model) }
             if Review.isOneOf("progress", "exercise", "cardio", "steps", "steps30", "records", "manual", "bests", "record", "attach", "picker", "cardioRecords") { tab = 1 }
-            if Review.isOneOf("body", "measurements", "weigh", "photos", "media", "compare", "overlay", "import", "camera", "video") { tab = 4 }
+            if Review.isOneOf("measure", "measureGuide", "measureParts", "measureSummary", "measureSite", "measureHow", "measureHistory", "measureEdit", "body", "measurements", "weigh", "photos", "media", "compare", "overlay", "import", "camera", "video") { tab = 4 }
             if Review.isOneOf("settings", "themes") { tab = 3 }
-            if Review.isOneOf("visits", "treadmill") { tab = 2 }
+            if Review.isOneOf("swapDay", "reorder", "swapped") { tab = 0 }
+            if Review.isOneOf("route", "routeReplay", "routeSplits", "routeLive", "visits", "treadmill") { tab = 2 }
             #if targetEnvironment(simulator)
             if args.contains("-sampleLibrary") {
                 Task {

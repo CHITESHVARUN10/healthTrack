@@ -29,6 +29,10 @@ struct SettingsView: View {
                 Picker("Weight", selection: binding(\.unit)) {
                     ForEach(WeightUnit.allCases, id: \.self) { unit in Text(unit.rawValue).tag(unit) }
                 }
+                Picker("Tape measurements", selection: binding(\.lengthUnit)) {
+                    Text("Centimetres").tag(LengthUnit.cm)
+                    Text("Inches").tag(LengthUnit.inch)
+                }
                 Stepper("Rest \(model.profile.defaultRestSeconds) seconds", value: binding(\.defaultRestSeconds),
                         in: 0...600, step: 5)
                 Button(model.queries.activeSplit() == nil ? "Set up split" : "Edit split") { setup = true }

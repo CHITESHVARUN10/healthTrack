@@ -104,6 +104,12 @@ enum DemoData {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date.now)
         if (try? context.fetchCount(FetchDescriptor<PersonalRecord>(predicate: #Predicate { $0.setID != nil }))) == 0 { model.rebuildRecords() }
+        // Stores seeded before routes were kept get a sample route on each outdoor session.
+        for run in (try? context.fetch(FetchDescriptor<CardioSession>())) ?? [] where !run.mode.isIndoor && !run.hasRoute {
+            run.route = DemoRoute.loop(meters: run.distanceMeters, seconds: run.duration, intervals: run.intervals,
+                                       seed: run.startedAt.timeIntervalSince1970.truncatingRemainder(dividingBy: 17))
+        }
+        try? context.save()
         if (try? context.fetchCount(FetchDescriptor<TapeCheckIn>())) == 0 {
             // Fortnightly tape check-ins: arms, shoulders and chest creeping up, waist coming down.
             let tape = TapeLog(context: context)

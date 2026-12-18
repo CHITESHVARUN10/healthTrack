@@ -46,6 +46,7 @@ struct TodayView: View {
                                 DayHeading(title: day.title, index: split.position(of: day) ?? 0, count: split.days.count)
                             }.buttonStyle(.plain).accessibilityHint("Choose another day")
                             TrainingWeek(sessions: sessions, split: split, today: suggested ?? day, selected: $selected)
+                            RotationStrip(split: split)
                         }
                     } else {
                         if theme.id == .switchback {

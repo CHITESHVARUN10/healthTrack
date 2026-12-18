@@ -69,6 +69,10 @@ struct HistoryScreen: View {
             .navigationDestination(item: $selected) { SessionDetail(session: $0) }
             .onAppear {
                 #if DEBUG
+                if Review.isOneOf("route", "routeReplay", "routeSplits"), !opened {
+                    opened = true
+                    indoor = cardio.filter { $0.hasRoute && $0.mode == .run }.max { $0.startedAt < $1.startedAt }
+                }
                 if Review.isOneOf("treadmill"), !opened {
                     opened = true
                     indoor = cardio.first { $0.reportedDistanceMeters != nil }
@@ -225,6 +229,7 @@ struct CardioDetail: View {
             FreshRecords(subjectID: "cardio-\(record.mode.rawValue)")
             Text(record.startedAt.formatted(date: .long, time: .shortened)).foregroundStyle(.logSecondary)
             Text("\(WorkoutFormat.number(record.effectiveDistanceMeters / 1000)) km").font(theme.figure(56))
+            if record.hasRoute { RouteMapSection(record: record) }
             if record.reportedDistanceMeters != nil {
                 Label("Corrected from the treadmill console", systemImage: "figure.run.treadmill")
                     .font(.headline)

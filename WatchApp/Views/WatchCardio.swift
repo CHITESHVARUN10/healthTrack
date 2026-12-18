@@ -15,7 +15,8 @@ struct WatchCardio: View {
                 CardioFace(mode: cardio.mode, distance: cardio.distanceMeters, pace: cardio.currentPace,
                            elapsed: tick.date.timeIntervalSince(cardio.startedAt ?? tick.date),
                            pulse: PulseLine(bpm: cardio.heartRate, profile: profile),
-                           paused: cardio.isPaused, sprinting: cardio.isSprinting, completed: cardio.intervals.count)
+                           paused: cardio.isPaused, sprinting: cardio.isSprinting, completed: cardio.intervals.count,
+                           waitingForGPS: !cardio.mode.isIndoor && cardio.routePointCount == 0)
             }
         } details: {
             WatchColumn {
