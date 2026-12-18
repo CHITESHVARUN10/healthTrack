@@ -91,14 +91,14 @@ struct BodyScreen: View {
                       data: series.map { Sample($0.date, WeightUnit.kg.convert($0.kg, to: unit)) },
                       note: rate.map { value in
                           let converted = WeightUnit.kg.convert(value, to: unit)
-                          return "\(converted > 0 ? "+" : "")\(Forge.number(converted)) \(unit.rawValue) per week across \(series.count) weigh-ins"
+                          return "\(converted > 0 ? "+" : "")\(WorkoutFormat.number(converted)) \(unit.rawValue) per week across \(series.count) weigh-ins"
                       } ?? "Add another weigh-in to see your weekly rate.")
             VStack(spacing: 12) {
                 if let height = tracker.latestHeightCm {
-                    LabeledContent("Height", value: "\(Forge.number(height)) cm")
+                    LabeledContent("Height", value: "\(WorkoutFormat.number(height)) cm")
                 }
                 if let bmi = tracker.bmi {
-                    LabeledContent("Body mass index", value: Forge.number(bmi, digits: 1))
+                    LabeledContent("Body mass index", value: WorkoutFormat.number(bmi, digits: 1))
                 }
                 CheckInPrompt(always: true)
             }
@@ -146,9 +146,9 @@ private struct MeasurementRow: View {
     @Environment(PhoneAppModel.self) private var model
     let row: BodyMeasurement
     private var details: String {
-        [row.heightCm.map { "\(Forge.number($0)) cm tall" },
-         row.bodyFatPercent.map { "\(Forge.number($0))% body fat" },
-         row.waistCm.map { "\(Forge.number($0)) cm waist" },
+        [row.heightCm.map { "\(WorkoutFormat.number($0)) cm tall" },
+         row.bodyFatPercent.map { "\(WorkoutFormat.number($0))% body fat" },
+         row.waistCm.map { "\(WorkoutFormat.number($0)) cm waist" },
          row.source == "health" ? "From Health" : nil,
          row.source == "watch" ? "From watch" : nil].compactMap { $0 }.joined(separator: ", ")
     }
@@ -165,7 +165,7 @@ private struct MeasurementRow: View {
 
 extension PhoneAppModel {
     func weightLabel(_ kg: Double) -> String {
-        "\(Forge.number(WeightUnit.kg.convert(kg, to: profile.unit))) \(profile.unit.rawValue)"
+        "\(WorkoutFormat.number(WeightUnit.kg.convert(kg, to: profile.unit))) \(profile.unit.rawValue)"
     }
 }
 
@@ -293,7 +293,7 @@ struct WeighInSheet: View {
                     }
                     DisclosureGroup("More measurements", isExpanded: $showExtras) {
                         if !tracker.isHeightDue && !heightOnly {
-                            field("Height", $height, "cm", placeholder: tracker.latestHeightCm.map { Forge.number($0) } ?? "")
+                            field("Height", $height, "cm", placeholder: tracker.latestHeightCm.map { WorkoutFormat.number($0) } ?? "")
                         }
                         field("Body fat", $fat, "%")
                         field("Waist", $waist, "cm")
@@ -329,7 +329,7 @@ struct WeighInSheet: View {
                 guard !loaded else { return }
                 loaded = true
                 if !heightOnly, let last = tracker.latestWeightKg {
-                    weight = Forge.number(WeightUnit.kg.convert(last, to: model.profile.unit))
+                    weight = WorkoutFormat.number(WeightUnit.kg.convert(last, to: model.profile.unit))
                 }
                 focused = !heightOnly && tracker.healthSuggestion == nil
             }

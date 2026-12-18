@@ -14,8 +14,8 @@ struct CrownScale: View {
     var body: some View {
         VStack(alignment: .leading, spacing: W.tight) {
             HStack(alignment: .firstTextBaseline, spacing: W.gap) {
-                Text(Forge.number(value)).font(theme.figure(W.dial)).lineLimit(1)
-                    .minimumScaleFactor(W.figureScale).displayInk(large: true)
+                Text(WorkoutFormat.number(value)).font(theme.figure(W.dial)).lineLimit(1)
+                    .minimumScaleFactor(W.figureScale)
                 Text(unit).fitLine(W.title).foregroundStyle(W.detail)
                 Spacer(minLength: W.flush)
                 Image(systemName: "digitalcrown.arrow.clockwise").font(W.note).foregroundStyle(theme.action)
@@ -38,7 +38,7 @@ struct CrownScale: View {
             .onChange(of: suspended) { if !suspended { focused = true } }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(effort ? "Effort" : unit == "reps" ? "Reps" : unit == "km" ? "Distance" : "Weight")
-            .accessibilityValue("\(Forge.number(value)) \(unit)")
+            .accessibilityValue("\(WorkoutFormat.number(value)) \(unit)")
             .accessibilityAdjustableAction { direction in
                 value = min(range.upperBound, max(range.lowerBound, value + (direction == .increment ? step : -step)))
             }
@@ -84,7 +84,7 @@ struct LogFace: View {
                 Button { adjustingReps.toggle() } label: {
                     HStack(spacing: W.gap) {
                         Image(systemName: "arrow.up.arrow.down").font(W.note)
-                        Text(adjustingReps ? "\(Forge.number(weight)) \(unit.rawValue)" : "\(reps) reps")
+                        Text(adjustingReps ? "\(WorkoutFormat.number(weight)) \(unit.rawValue)" : "\(reps) reps")
                     }.fitLine().frame(maxWidth: .infinity, minHeight: W.touch).contentShape(Rectangle())
                 }.accessibilityHint(adjustingReps ? "Adjust weight with the Crown" : "Adjust reps with the Crown")
                 Button { rating = true } label: {
@@ -101,13 +101,7 @@ struct LogFace: View {
                     guard !rating && !confirm && reps > 0 else { return }
                     save(weight, reps, effort)
                 } label: {
-                    HStack(spacing: W.gap) {
-                        Text("Save set").fitLine()
-                        Image(systemName: record ? "trophy.fill" : "checkmark")
-                            .font(W.title).frame(width: W.touch, height: W.touch)
-                            .foregroundStyle(W.field).background(record ? theme.plate : theme.action, in: Circle())
-                            .accessibilityHidden(true)
-                    }.frame(maxWidth: .infinity, alignment: .trailing).contentShape(Rectangle())
+                    ActionLine(title: "Save set", symbol: record ? "trophy.fill" : "checkmark")
                 }.handGestureShortcut(.primaryAction).disabled(reps == 0)
                     .accessibilityHint(record ? "This set would beat a personal record" : "Log this set and rest")
             }
@@ -198,7 +192,7 @@ struct Results<Details: View>: View {
                 IndexLine("Finished")
                 Text(title).fitLine(W.title)
                 Reading(number, unit, size: W.dial).frame(maxHeight: .infinity)
-                MetricLine(name: "Time", value: Forge.time(duration))
+                MetricLine(name: "Time", value: WorkoutFormat.time(duration))
                 if let correct {
                     Button(action: correct) {
                         Label(corrected == true ? "Edit treadmill distance" : "Enter treadmill distance",
@@ -236,10 +230,10 @@ struct BestPage: View {
     private func value(_ raw: Double) -> String {
         switch record.kind {
         case .mostReps: "\(Int(raw)) reps"
-        case .longestDistance: "\(Forge.number(raw / 1000)) km"
-        case .fastestPace: "\(Forge.time(raw)) /km"
-        case .topSprintSpeed: "\(Forge.number(raw * 3.6, digits: 1)) km/h"
-        default: "\(Forge.number(WeightUnit.kg.convert(raw, to: unit))) \(unit.rawValue)"
+        case .longestDistance: "\(WorkoutFormat.number(raw / 1000)) km"
+        case .fastestPace: "\(WorkoutFormat.time(raw)) /km"
+        case .topSprintSpeed: "\(WorkoutFormat.number(raw * 3.6, digits: 1)) km/h"
+        default: "\(WorkoutFormat.number(WeightUnit.kg.convert(raw, to: unit))) \(unit.rawValue)"
         }
     }
 

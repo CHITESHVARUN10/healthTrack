@@ -42,7 +42,7 @@ targets:
       path: iOSApp/Resources/Info.plist
       properties:
         CFBundleDisplayName: WatchTrack
-        UIAppFonts: [BigShouldersDisplay.ttf, Unbounded.ttf, BricolageGrotesque.ttf, Doto.ttf, BarlowSemiCondensed.ttf]
+        UIAppFonts: [Manrope.ttf, Jersey10.ttf]
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
@@ -80,7 +80,7 @@ targets:
       path: WatchApp/Resources/Info.plist
       properties:
         CFBundleDisplayName: WatchTrack
-        UIAppFonts: [BigShouldersDisplay.ttf, Unbounded.ttf, BricolageGrotesque.ttf, Doto.ttf, BarlowSemiCondensed.ttf]
+        UIAppFonts: [Manrope.ttf, Jersey10.ttf]
         WKApplication: true
         WKCompanionAppBundleIdentifier: com.watchtrack.app
         WKBackgroundModes: [workout-processing]
@@ -110,7 +110,7 @@ targets:
       path: LiveActivity/Info.plist
       properties:
         CFBundleDisplayName: WatchTrack Live
-        UIAppFonts: [BigShouldersDisplay.ttf, Unbounded.ttf, BricolageGrotesque.ttf, Doto.ttf, BarlowSemiCondensed.ttf]
+        UIAppFonts: [Manrope.ttf, Jersey10.ttf]
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:

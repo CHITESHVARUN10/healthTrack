@@ -30,11 +30,8 @@
 	<string>WatchTrack reads wrist motion to count reps and notice when a set ends.</string>
 	<key>UIAppFonts</key>
 	<array>
-		<string>BigShouldersDisplay.ttf</string>
-		<string>Unbounded.ttf</string>
-		<string>BricolageGrotesque.ttf</string>
-		<string>Doto.ttf</string>
-		<string>BarlowSemiCondensed.ttf</string>
+		<string>Manrope.ttf</string>
+		<string>Jersey10.ttf</string>
 	</array>
 	<key>WKApplication</key>
 	<true/>

@@ -47,7 +47,7 @@ struct WorkoutLiveActivity: Widget {
 #Preview("Rest", as: .content, using: WorkoutActivityAttributes.sample) {
     WorkoutLiveActivity()
 } contentStates: {
-    LiveState.sample(.resting, theme: .wallTimer)
-    LiveState.sample(.lifting, theme: .thermal)
+    LiveState.sample(.resting, theme: .imprint)
+    LiveState.sample(.lifting, theme: .switchback)
 }
 #endif

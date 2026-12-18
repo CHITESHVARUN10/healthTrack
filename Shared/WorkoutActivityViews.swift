@@ -9,7 +9,7 @@ typealias LiveState = WorkoutActivityAttributes.ContentState
 /// The colours a theme uses on the lock screen card (`island` = false) or inside the always-black Dynamic Island.
 struct LiveLook {
     let theme: TrainingTheme
-    private(set) var background: Color
+    let background: Color
     let ink: Color
     let muted: Color
     let work: Color
@@ -18,30 +18,15 @@ struct LiveLook {
     let scheme: ColorScheme
 
     init(_ id: AppTheme, island: Bool = false) {
-        theme = TrainingTheme(id)
-        switch id {
-        case .forge:
-            background = Forge.iron; ink = Forge.chalk; work = Forge.powder; rest = Forge.saffron; heart = Forge.chalk
-            scheme = .dark
-        case .bumperPlate:
-            background = TrainingTheme.rubber; ink = .white; work = .white; rest = TrainingTheme.plates[2]
-            heart = Color(rgb: 0xFF8495); scheme = .dark
-        case .thermal:
-            background = Color(rgb: 0x140A2E); ink = Color(rgb: 0xF5EDFF); work = TrainingTheme.heat[5]
-            rest = TrainingTheme.heat[3]; heart = TrainingTheme.rose; scheme = .dark
-        case .meetPoster:
-            background = island ? .black : Color(rgb: 0xF3F5F7); ink = island ? .white : TrainingTheme.printInk
-            work = TrainingTheme.pink; rest = TrainingTheme.pink; heart = island ? TrainingTheme.yellow : TrainingTheme.blue
-            scheme = island ? .dark : .light
-        case .wallTimer:
-            background = .black; ink = .white; work = TrainingTheme.amber; rest = TrainingTheme.red
-            heart = TrainingTheme.cyan; scheme = .dark
-        }
+        let style = TrainingTheme(id)
+        theme = style
+        background = island ? .black : style.page(.dark)
+        ink = style.ink(.dark)
+        work = style.action
+        rest = id == .imprint ? TrainingTheme.cyan : TrainingTheme.mint
+        heart = style.heart
+        scheme = .dark
         muted = ink.opacity(0.72)
-        if island && id != .meetPoster {
-            // The island is always black; keep each theme's accents but drop its card colour.
-            background = .black
-        }
     }
 }
 
@@ -59,13 +44,11 @@ struct LiveHero: View {
             if let range = state.restRange {
                 Text(timerInterval: range, countsDown: true, showsHours: false)
                     .font(look.theme.figure(size))
-                    .displayInk(rest: true, large: size > 40)
                     .foregroundStyle(look.rest)
-                    .frame(width: size * (look.theme.id == .wallTimer ? 2.6 : 2.15), alignment: .leading)
+                    .frame(width: size * 2.15, alignment: .leading)
             } else if state.phase == .lifting || state.phase == .logging {
-                Text(digits(state.reps))
+                Text("\(state.reps)")
                     .font(look.theme.figure(size))
-                    .displayInk(large: size > 40)
                     .foregroundStyle(look.work)
             } else {
                 Text(timerInterval: attributes.startedAt...Date.distantFuture, countsDown: false, showsHours: true)
@@ -76,8 +59,6 @@ struct LiveHero: View {
         }
         .lineLimit(1).minimumScaleFactor(0.6).monospacedDigit()
     }
-
-    private func digits(_ n: Int) -> String { look.theme.id == .wallTimer && n < 10 ? "0\(n)" : "\(n)" }
 }
 
 struct LiveHeart: View {
@@ -108,7 +89,8 @@ struct LiveProgress: View {
                 .tint(look.rest)
                 .accessibilityLabel("Rest remaining")
         } else if (state.phase == .lifting || state.phase == .logging) && state.reps > 0 {
-            RepProgress(durations: Array(repeating: 1, count: state.reps))
+            TrainingMarks(values: Array(repeating: 1, count: state.reps))
+                .frame(maxWidth: WatchTheme.barWidth).frame(height: WatchTheme.sleeve)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -123,35 +105,18 @@ struct LiveSets: View {
         HStack(spacing: 6) {
             ForEach(Array(state.recent.enumerated()), id: \.offset) { index, set in
                 let newest = index == state.recent.count - 1
-                chip(newest && state.records > 0 ? "\(set)  best" : set, index: index, newest: newest)
+                chip(newest && state.records > 0 ? "\(set)  best" : set, newest: newest)
             }
         }
         .font(.caption.weight(.bold)).monospacedDigit().lineLimit(1)
     }
 
-    @ViewBuilder private func chip(_ text: String, index: Int, newest: Bool) -> some View {
+    private func chip(_ text: String, newest: Bool) -> some View {
         let best = newest && state.records > 0
-        switch look.theme.id {
-        case .wallTimer:
-            Text(text).foregroundStyle(best ? TrainingTheme.amber : look.muted)
-        case .meetPoster:
-            Text(text).padding(.horizontal, 6).padding(.vertical, 3)
-                .foregroundStyle(TrainingTheme.printInk)
-                .background(best ? TrainingTheme.pink : TrainingTheme.yellow)
-        case .bumperPlate:
-            Text(text).padding(.horizontal, 7).padding(.vertical, 3)
-                .foregroundStyle(index % 4 == 2 ? Color.black : .white)
-                .background(best ? TrainingTheme.plates[1] : TrainingTheme.plates[index % 2 == 0 ? 0 : 3],
-                            in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-        case .thermal:
-            Text(text).padding(.horizontal, 7).padding(.vertical, 3)
-                .foregroundStyle(.white)
-                .background(best ? TrainingTheme.heat[3] : TrainingTheme.heat[1 + index % 2], in: Capsule())
-        case .forge:
-            Text(text).padding(.horizontal, 7).padding(.vertical, 3)
-                .foregroundStyle(best ? Forge.iron : look.ink)
-                .background(best ? Forge.saffron : Forge.powder.opacity(0.18), in: Capsule())
-        }
+        return Text(text).padding(.horizontal, 7).padding(.vertical, 3)
+            .foregroundStyle(best ? TrainingTheme.midnight : look.ink)
+            .background(best ? look.work : look.work.opacity(0.18),
+                        in: RoundedRectangle(cornerRadius: look.theme.corner))
     }
 }
 
@@ -206,7 +171,7 @@ struct LiveLockScreen: View {
         }
         .foregroundStyle(look.ink)
         .padding(16)
-        .background(alignment: .bottomTrailing) { LiveTexture(look: look) }
+        .background(alignment: .bottomTrailing) { LiveTexture(look: look, state: state) }
         .environment(\.trainingTheme, look.theme)
         .environment(\.colorScheme, look.scheme)
     }
@@ -215,22 +180,22 @@ struct LiveLockScreen: View {
 /// One quiet signature per theme behind the lock screen card.
 struct LiveTexture: View {
     let look: LiveLook
+    let state: LiveState
 
     var body: some View {
         switch look.theme.id {
-        case .meetPoster:
-            Halftone().frame(width: 120, height: 120).offset(x: 34, y: 40).opacity(0.35)
-        case .thermal:
-            RadialGradient(colors: [TrainingTheme.heat[3].opacity(0.38), .clear], center: .bottomLeading,
-                           startRadius: 0, endRadius: 190)
-        case .bumperPlate:
-            HStack(spacing: 3) {
-                ForEach(0..<4) { i in
-                    RoundedRectangle(cornerRadius: 3).fill(TrainingTheme.plates[i]).frame(width: 7, height: CGFloat(46 - i * 8))
+        case .imprint:
+            Group {
+                if state.phase == .resting {
+                    RestRipple(fraction: 0.8, reps: state.previousReps ?? 0)
+                } else {
+                    ImprintBloom(count: state.reps)
                 }
-            }.padding(14).opacity(0.5)
-        case .forge, .wallTimer:
-            EmptyView()
+            }.frame(width: 135, height: 135).offset(x: 35, y: 32).opacity(0.32)
+        case .switchback:
+            TrailScene(progress: Double(state.reps) / Double(max(1, state.previousReps ?? 10)), camp: state.phase == .resting)
+                .frame(width: 150, height: 126).opacity(0.32)
+                .mask(LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing))
         }
     }
 }
@@ -294,7 +259,7 @@ struct LiveCompactLeading: View {
         let look = LiveLook(state.theme, island: true)
         Group {
             if state.phase == .lifting || state.phase == .logging {
-                Text("\(state.reps)").font(look.theme.figure(17)).displayInk().foregroundStyle(look.work)
+                Text("\(state.reps)").font(look.theme.figure(17)).foregroundStyle(look.work)
             } else {
                 Image(systemName: state.phase == .resting ? "timer" : "dumbbell.fill").foregroundStyle(look.work)
             }
@@ -310,7 +275,7 @@ struct LiveCompactTrailing: View {
         Group {
             if let range = state.restRange {
                 Text(timerInterval: range, countsDown: true, showsHours: false)
-                    .font(look.theme.figure(17)).displayInk(rest: true).foregroundStyle(look.rest)
+                    .font(look.theme.figure(17)).foregroundStyle(look.rest)
                     .frame(width: 46, alignment: .trailing)
             } else {
                 Text(state.heartRate.map(String.init) ?? "–").font(look.theme.figure(17)).foregroundStyle(look.heart)

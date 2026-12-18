@@ -22,7 +22,7 @@ struct SplitSetup: View {
                             SplitEditor(kind: kind, existing: nil, done: { dismiss() }, replace: nil)
                         } label: {
                             AdaptiveRow {
-                                Sleeve(count: days.count, selected: 0).frame(width: 67, height: 36)
+                                DayMark(count: days.count, index: 0).frame(width: 67, height: 36)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(kind.displayName).font(.headline)
                                     Text(kind == .custom ? "Begin with one empty day" : days.map(\.title).joined(separator: ", "))
@@ -86,7 +86,7 @@ private struct SplitEditor: View {
             Section {
                 AdaptiveRow {
                     TextField("Split name", text: $name).font(.title2.bold().width(.condensed))
-                    Sleeve(count: days.count, selected: 0).frame(width: 88, height: 45)
+                    DayMark(count: days.count, index: 0).frame(width: 88, height: 45)
                 }
                 Toggle("Repeat this cycle", isOn: $cycles)
             }

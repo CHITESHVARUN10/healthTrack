@@ -24,13 +24,13 @@ struct WatchCardio: View {
                     Text("Watch estimate. Enter the treadmill distance when you finish.").font(W.note)
                 }
                 if let speed = cardio.speed {
-                    MetricLine(name: "Speed", value: "\(Forge.number(speed * 3.6, digits: 1)) km/h")
+                    MetricLine(name: "Speed", value: "\(WorkoutFormat.number(speed * 3.6, digits: 1)) km/h")
                 }
                 if let energy = cardio.activeEnergy { MetricLine(name: "Energy", value: "\(Int(energy)) kcal") }
                 if cardio.mode.detectsSprints {
                     if cardio.isSprinting { Text("Sprint \(cardio.intervals.count + 1) in progress").font(W.title) }
                     if cardio.intervals.isEmpty && !cardio.isSprinting {
-                        Text("Sprints start above \(Forge.number(cardio.sprintSpeed * 3.6, digits: 1)) km/h.").font(W.note)
+                        Text("Sprints start above \(WorkoutFormat.number(cardio.sprintSpeed * 3.6, digits: 1)) km/h.").font(W.note)
                     }
                     IntervalList(intervals: cardio.intervals)
                 }
@@ -51,11 +51,11 @@ struct CardioSummary: View {
     }
 
     var body: some View {
-        Results(title: record.mode.displayName, number: Forge.number(record.effectiveDistanceMeters / 1000),
+        Results(title: record.mode.displayName, number: WorkoutFormat.number(record.effectiveDistanceMeters / 1000),
                 unit: "km", duration: record.duration, records: beaten, corrected: record.reportedDistanceMeters != nil,
                 correct: record.mode.isIndoor ? { correcting = true } : nil,
                 done: cardio.dismissSummary) {
-            if let pace = record.averagePace { MetricLine(name: "Avg pace", value: "\(Forge.time(pace)) /km") }
+            if let pace = record.averagePace { MetricLine(name: "Avg pace", value: "\(WorkoutFormat.time(pace)) /km") }
             if let steps = record.steps { MetricLine(name: "Steps", value: Int(steps).formatted()) }
             Vitals(heart: record.averageHeartRate, energy: record.activeEnergyKcal)
             IntervalList(intervals: record.intervals)

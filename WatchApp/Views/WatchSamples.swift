@@ -2,7 +2,7 @@
 import SwiftUI
 import WatchTrackKit
 
-/// Launch with -watchSample live -reviewTheme forge. Uses inert workout
+/// Launch with -watchSample live -reviewTheme imprint. Uses inert workout
 /// actions, so simulator reviews never create workouts or Health samples.
 enum WatchSample: String, CaseIterable, View {
     case home, days, free, restDay = "rest-day", modes, treadmillModes = "treadmill-modes"
@@ -27,7 +27,7 @@ enum WatchSample: String, CaseIterable, View {
 
     var body: some View {
         face.foregroundStyle(dim ? W.lowPower : W.ink)
-            .tint(TrainingTheme(TrainingTheme.review ?? .forge).action).background(W.field)
+            .tint(TrainingTheme(TrainingTheme.review ?? .imprint).action).background(W.field)
             .environment(\.isLuminanceReduced, dim)
             .environment(\.dynamicTypeSize, large ? .accessibility1 : .large)
     }
@@ -108,14 +108,14 @@ enum WatchSample: String, CaseIterable, View {
         switch self {
         case .rest, .best, .restDim, .restLarge:
             RestFace(remaining: 72, total: 120, pulse: PulseLine(bpm: 126, profile: AthleteProfile(), peak: 148),
-                     next: 4, tracking: true, records: self == .best ? 2 : 0, skip: {})
+                     next: 4, records: self == .best ? 2 : 0, reps: 8, skip: {})
         case .ready, .manual, .manualLive:
             ReadyFace(exercise: self == .ready ? "Bench press" : "Leg press", number: 3, tracking: self == .ready,
                       lifting: self == .manualLive, previous: "82.5 kg × 9", began: .now.addingTimeInterval(-23), action: {})
         default:
             RepFace(exercise: "Barbell curl", number: 3,
                     pulse: self == .first ? PulseLine(bpm: nil, profile: AthleteProfile()) : pulse,
-                    durations: self == .first ? [] : [1.6, 1.7, 1.6, 1.7, 1.8, 2.2, 2.3, 2.4])
+                    durations: self == .first ? [] : [1.6, 1.7, 1.6, 1.7, 1.8, 2.2, 2.3, 2.4], close: {})
         }
     }
 

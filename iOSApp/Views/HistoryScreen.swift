@@ -57,7 +57,7 @@ struct HistoryScreen: View {
                                 CardioDetail(record: record)
                             } label: {
                                 row(visit.date, record.mode.displayName + (record.reportedDistanceMeters != nil ? " (corrected)" : ""),
-                                    "\(Forge.number(record.effectiveDistanceMeters / 1000)) km", record.mode.symbol)
+                                    "\(WorkoutFormat.number(record.effectiveDistanceMeters / 1000)) km", record.mode.symbol)
                             }
                         }
                     }
@@ -106,7 +106,7 @@ struct SessionDetail: View {
                 AdaptiveRow {
                     Text("\(session.entries.flatMap(\.sets).count) sets")
                     Spacer()
-                    Text(Forge.time((session.endedAt ?? .now).timeIntervalSince(session.startedAt)))
+                    Text(WorkoutFormat.time((session.endedAt ?? .now).timeIntervalSince(session.startedAt)))
                     if let bpm = session.averageHeartRate { Spacer(); HeartReading(bpm: bpm) }
                 }.font(.title3.bold().monospacedDigit())
             }
@@ -152,7 +152,7 @@ private struct SetDetail: View {
     private var line: some View {
         AdaptiveRow {
             Text("Set \(set.order + 1)").font(.subheadline).foregroundStyle(.logSecondary)
-            Text("\(Forge.number(set.weight)) \(set.unit.rawValue) × \(set.reps)").font(theme.figure(27))
+            Text("\(WorkoutFormat.number(set.weight)) \(set.unit.rawValue) × \(set.reps)").font(theme.figure(27))
             Spacer(minLength: 0)
             if let grind = set.metrics?.grind { Text("Grind \(Int(grind))").font(.subheadline.bold()) }
         }.frame(minHeight: 44).contentShape(Rectangle())
@@ -164,21 +164,27 @@ private struct SetDetail: View {
         return VStack(alignment: .leading, spacing: 12) {
             if let first = times.first, let last = times.last {
                 VStack(spacing: 6) {
-                    Sleeve(count: times.count, selected: times.firstIndex(of: times.max() ?? 0), durations: times)
-                        .frame(height: 64)
+                    if theme.id == .imprint {
+                        RepPrint(count: times.count, durations: times).frame(maxWidth: 260)
+                    } else if theme.id == .switchback {
+                        let longest = max(0.01, times.max() ?? 1)
+                        TrainingMarks(values: times.map { $0 / longest },
+                                      selected: times.firstIndex(of: times.max() ?? 0)).frame(height: 84)
+                    }
                     HStack {
-                        Text("First \(Forge.number(first)) s")
+                        Text("First \(WorkoutFormat.number(first)) s")
                         Spacer()
-                        Text("Last \(Forge.number(last)) s")
+                        Text("Last \(WorkoutFormat.number(last)) s")
                     }.font(.caption.bold())
                     if let slowest = times.indices.max(by: { times[$0] < times[$1] }) {
-                        Text("Rep \(slowest + 1) took the longest, \(Forge.number(times[slowest])) s.")
+                        Text("Rep \(slowest + 1) took the longest, \(WorkoutFormat.number(times[slowest])) s.")
                             .font(.subheadline.weight(.medium))
                     }
-                    Text("Taller plates show slower reps.").font(.footnote).foregroundStyle(.logSecondary)
+                    Text(theme.id == .imprint ? "Longer petals show slower reps." : "Taller stacks show slower reps.").font(.footnote).foregroundStyle(.logSecondary)
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Rep times in seconds, " + times.map { Forge.number($0) }.joined(separator: ", "))
+                .accessibilityElement(children: theme.id == .imprint ? .contain : .ignore)
+                .accessibilityLabel(theme.id == .imprint ? "Rep times" :
+                    "Rep times in seconds, " + times.map { WorkoutFormat.number($0) }.joined(separator: ", "))
             }
             if metrics.grind != nil {
                 let signals: [(String, Double?)] = [
@@ -218,15 +224,15 @@ struct CardioDetail: View {
         LogPage {
             FreshRecords(subjectID: "cardio-\(record.mode.rawValue)")
             Text(record.startedAt.formatted(date: .long, time: .shortened)).foregroundStyle(.logSecondary)
-            Text("\(Forge.number(record.effectiveDistanceMeters / 1000)) km").font(theme.figure(56))
+            Text("\(WorkoutFormat.number(record.effectiveDistanceMeters / 1000)) km").font(theme.figure(56))
             if record.reportedDistanceMeters != nil {
                 Label("Corrected from the treadmill console", systemImage: "figure.run.treadmill")
                     .font(.headline)
-                LabeledContent("Watch estimate", value: "\(Forge.number(record.distanceMeters / 1000)) km")
+                LabeledContent("Watch estimate", value: "\(WorkoutFormat.number(record.distanceMeters / 1000)) km")
             }
             if let steps = record.steps { LabeledContent("Steps", value: Int(steps).formatted()) }
-            LabeledContent("Time", value: Forge.time(record.duration))
-            if let pace = record.averagePace { LabeledContent("Average pace", value: "\(Forge.time(pace)) /km") }
+            LabeledContent("Time", value: WorkoutFormat.time(record.duration))
+            if let pace = record.averagePace { LabeledContent("Average pace", value: "\(WorkoutFormat.time(pace)) /km") }
             if let bpm = record.averageHeartRate { LabeledContent("Average heart rate", value: "\(Int(bpm)) bpm") }
             if let bpm = record.maxHeartRate { LabeledContent("Peak heart rate", value: "\(Int(bpm)) bpm") }
             if let energy = record.activeEnergyKcal { LabeledContent("Active energy", value: "\(Int(energy)) kcal") }

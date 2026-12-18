@@ -8,7 +8,6 @@ struct TodayView: View {
     @Environment(LiveWorkoutMirror.self) private var live
     @Environment(PhoneCardioTracker.self) private var cardio
     @Environment(\.colorScheme) private var mode
-    @Environment(\.dynamicTypeSize) private var type
     @Query(filter: #Predicate<TrainingSplit> { $0.isActive }) private var splits: [TrainingSplit]
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
     @Binding var setup: Bool
@@ -38,23 +37,22 @@ struct TodayView: View {
             } else {
                 LogPage {
                     if let day, let split {
-                        if theme.id == .forge {
-                            DayHeading(title: day.title, index: day.index, count: split.days.count)
-                            CyclePicker(split: split, day: day, selection: $selected)
-                                .padding(.top, type.isAccessibilitySize ? 0 : -12)
-                        } else {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Menu {
-                                    ForEach(split.orderedDays) { item in
-                                        Button("Day \(item.index + 1)  \(item.title)") { selected = item.id }
-                                    }
-                                } label: {
-                                    DayHeading(title: day.title, index: day.index, count: split.days.count)
-                                }.buttonStyle(.plain).accessibilityHint("Choose another day")
-                                TrainingWeek(sessions: sessions, split: split, today: suggested ?? day, selected: $selected)
-                            }
+                        VStack(alignment: .leading, spacing: 10) {
+                            Menu {
+                                ForEach(split.orderedDays) { item in
+                                    Button("Day \(item.index + 1)  \(item.title)") { selected = item.id }
+                                }
+                            } label: {
+                                DayHeading(title: day.title, index: day.index, count: split.days.count)
+                            }.buttonStyle(.plain).accessibilityHint("Choose another day")
+                            TrainingWeek(sessions: sessions, split: split, today: suggested ?? day, selected: $selected)
                         }
                     } else {
+                        if theme.id == .switchback {
+                            TrailScene(progress: 0).frame(height: 190).clipShape(PixelKey())
+                        } else if theme.id == .imprint {
+                            ImprintBloom(count: 8).frame(height: 190)
+                        }
                         Text(split == nil ? "Free session" : "Split complete")
                             .font(.largeTitle.weight(.heavy).width(.condensed))
                         Button(split == nil ? "Set up split" : "Edit split") { setup = true }
@@ -85,7 +83,7 @@ struct TodayView: View {
                         }
                     }
                     if day?.isRest == true { cardioButton }
-                    if theme.id != .forge, let day, !day.isRest,
+                    if let day, !day.isRest,
                        let id = day.exerciseIDs.first, let exercise = model.queries.exercise(id: id) {
                         TrainingHighlight(exercise: exercise, sessions: sessions)
                     }
@@ -148,7 +146,7 @@ struct TodayView: View {
                             Text(exercise.name).font(.body.weight(.medium)).multilineTextAlignment(.leading)
                             Spacer()
                             if let best {
-                                Text("\(Forge.number(best.unit.convert(best.weight, to: model.profile.unit))) \(model.profile.unit.rawValue) × \(best.reps)")
+                                Text("\(WorkoutFormat.number(best.unit.convert(best.weight, to: model.profile.unit))) \(model.profile.unit.rawValue) × \(best.reps)")
                                     .font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(theme.accent(mode))
                                     .fixedSize()
                             }
@@ -216,12 +214,11 @@ struct ManualWorkout: View {
                 FreshRecords(subjectID: exercise.id)
                 if let rest {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
-                        HStack {
-                            if context.date < rest {
-                                RestClock(end: rest)
-                                Spacer()
-                                Button("Skip rest") { self.rest = nil }.buttonStyle(.bordered).controlSize(.large)
-                            } else { Text("Ready for the next set").font(.headline) }
+                        if context.date < rest {
+                            RecoveryScene(end: rest, reps: sets.last?.reps ?? 0)
+                            Button("Skip rest") { self.rest = nil }.buttonStyle(LiftButton(secondary: true))
+                        } else {
+                            Text("Ready for the next set").font(.headline)
                         }
                     }
                 }
@@ -234,7 +231,7 @@ struct ManualWorkout: View {
                 Button("Finish exercise") { self.exercise = nil; rest = nil; timerStart = nil }
                     .buttonStyle(LiftButton(secondary: true))
                 ForEach(sets) { set in
-                    LabeledContent("Set \(set.order + 1)", value: "\(Forge.number(set.weight)) \(set.unit.rawValue) × \(set.reps)")
+                    LabeledContent("Set \(set.order + 1)", value: "\(WorkoutFormat.number(set.weight)) \(set.unit.rawValue) × \(set.reps)")
                 }
             } else {
                 let logged = session.orderedEntries.map(\.exerciseID)
@@ -260,7 +257,7 @@ struct ManualWorkout: View {
             currentSets: sets.map { ($0.unit.convert($0.weight, to: unit), $0.reps, $0.metrics?.grind) },
             previousSets: previous.map { ($0.unit.convert($0.weight, to: unit), $0.reps, $0.metrics?.grind) }, unit: unit)
         return SetEditor(unit: unit, weight: load ?? 0, reps: sets.last?.reps ?? previous.first?.reps ?? 10,
-                         number: sets.count + 1, grind: nil) { weight, reps, effort in
+                         number: sets.count + 1, grind: nil, target: sets.last?.reps) { weight, reps, effort in
             let now = Date.now
             let entry = model.writer.entry(for: exercise, in: session)
             let set = model.writer.addSet(to: entry, startedAt: timerStart ?? now, endedAt: now, reps: reps, detectedReps: nil,
@@ -269,43 +266,6 @@ struct ManualWorkout: View {
             model.checkRecords(for: set, in: entry, session: session)
             rest = now.addingTimeInterval(Double(model.profile.defaultRestSeconds))
             timerStart = nil
-        }
-    }
-}
-
-private struct CyclePicker: View {
-    @Environment(\.trainingTheme) private var theme
-    @Environment(\.colorScheme) private var mode
-    let split: TrainingSplit
-    let day: SplitDay
-    @Binding var selection: UUID?
-
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                HStack(spacing: 16) {
-                    ForEach(split.orderedDays) { item in
-                        let active = item.id == day.id
-                        Button { selection = item.id } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("Day \(item.index + 1)").font(.caption.weight(.semibold))
-                                Text(item.title).font(.subheadline.weight(active ? .bold : .medium))
-                                    .lineLimit(2).fixedSize(horizontal: true, vertical: true)
-                                Capsule().fill(active ? theme.accent(mode) : .clear).frame(height: 4)
-                            }
-                            .frame(minWidth: 74, minHeight: 52, alignment: .leading)
-                            .foregroundStyle(active ? theme.accent(mode) : theme.ink(mode).opacity(0.76))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain).id(item.id)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityAddTraits(active ? .isSelected : [])
-                    }
-                }
-            }
-            .scrollIndicators(.hidden)
-            .onChange(of: day.id, initial: true) { proxy.scrollTo(day.id, anchor: .center) }
-            .sensoryFeedback(.selection, trigger: day.id)
         }
     }
 }

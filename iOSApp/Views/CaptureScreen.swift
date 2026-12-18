@@ -9,6 +9,7 @@ enum CaptureMode: String, Identifiable {
 }
 
 struct CaptureScreen: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scene
     @Environment(MediaLibrary.self) private var library
@@ -93,8 +94,8 @@ struct CaptureScreen: View {
             .sheet(isPresented: $importer, onDismiss: { dismiss() }) { ImportMedia(record: record) }
         }
         .preferredColorScheme(.dark)
-        .foregroundStyle(Forge.chalk, Forge.chalk.opacity(0.8))
-        .tint(Forge.powder)
+        .foregroundStyle(theme.ink(.dark), theme.ink(.dark).opacity(0.8))
+        .tint(theme.accent(.dark))
         .interactiveDismissDisabled(reviewing || recording || busy)
         .task { await start() }
         .task(id: pose) {
@@ -142,7 +143,7 @@ struct CaptureScreen: View {
                     Image(uiImage: ghost).resizable().scaledToFill().opacity(opacity).allowsHitTesting(false)
                 }
                 if let remaining {
-                    Text("\(remaining)").font(Forge.figure(110)).padding()
+                    Text("\(remaining)").font(theme.figure(110)).padding()
                         .background(.black.opacity(0.6), in: Circle())
                         .accessibilityLabel("Capturing in \(remaining) seconds")
                 }

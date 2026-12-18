@@ -169,26 +169,18 @@ iOSApp/
 
 ## Themes
 
-Five themes, chosen in iPhone **Settings → Theme**. The watch follows the phone (the choice is `AthleteProfile.theme`, synced with the profile).
+Choose **Imprint** or **Switchback** in iPhone **Settings → Theme**. The watch and Live Activity follow the iPhone. New profiles and profiles with a retired theme use Imprint. An existing Switchback selection is preserved.
 
 | Theme | Idea |
 |---|---|
-| Forge (default) | The original lapis-and-saffron look. |
-| Bumper plate | Olympic plate colours. Weights are drawn as loaded plates, and each rep slides a plate onto the bar. |
-| Thermal | Effort as heat, from cool violet to white-hot. Glowing numbers and heat-gradient charts. |
-| Meet poster | A riso-printed meet flyer: fluoro pink and blue, off-register numbers, halftone charts. |
-| Wall timer | The LED gym interval clock: dot-matrix digits, amber for work, red for rest, cyan for heart rate. |
+| Imprint | Each timed rep draws a petal. Tap one on iPhone to inspect its duration. Rest unwinds the print into a ripple. |
+| Switchback | Each rep moves the hiker toward a flag. The previous set in the exercise sets the distance, starting at 10 reps. Rest moves to the campfire. |
 
-Tokens live in `Design/TrainingTheme.swift`, and per-theme marks (rep progress, charts, day marks) in `Design/TrainingMarks.swift`. Exercise charts are in `TrendPlot` (`iOSApp/Views/ProgressScreen.swift`). The fonts are open-licence (OFL) and bundled in `Design/Fonts`. Mockups are in `docs/themes/`, and simulator captures of every theme are in `docs/screenshots/themes/`.
+Imprint shows up to 24 petals at a time. Longer sets keep the full count, and the iPhone can page through the timed reps. Switchback's flag is a visual reference only. Continue lifting past it as usual. On a run or walk, each kilometre starts a fresh climb.
 
-To add a theme:
-1. Add a case to `AppTheme`.
-2. Fill in its values in the `TrainingTheme` switches.
-3. Give it a branch in `TrainingMarks`, `DayMark` and `TrendPlot.marks`.
+The shared drawing code is in `Design/WorkoutArt.swift`. Tokens live in `Design/TrainingTheme.swift`, and per-theme marks (rep progress, charts, day marks) in `Design/TrainingMarks.swift`. Exercise charts are in `TrendPlot` (`iOSApp/Views/ProgressScreen.swift`). The fonts are open-licence (OFL) and bundled in `Design/Fonts`. Mockups are in `docs/themes/`, and simulator captures of every theme are in `docs/screenshots/themes/`.
 
-The compiler flags every switch you miss.
-
-Debug builds accept `-reviewTheme <id>` to force a theme, for example `-reviewTheme wallTimer`.
+Debug builds accept `-reviewTheme imprint` and `-reviewTheme switchback`.
 
 ## Live Activity
 

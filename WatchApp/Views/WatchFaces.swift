@@ -43,29 +43,21 @@ struct IndexLine: View {
 
 struct Reading: View {
     @Environment(\.trainingTheme) private var theme
-    @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.isLuminanceReduced) private var dim
     let value: String
     var unit = ""
     var size = W.clock
-    var rest = false
-    var count: Int?
 
-    init(_ value: String, _ unit: String = "", size: CGFloat = W.clock, rest: Bool = false, count: Int? = nil) {
+    init(_ value: String, _ unit: String = "", size: CGFloat = W.clock) {
         self.value = value
         self.unit = unit
         self.size = size
-        self.rest = rest
-        self.count = count
     }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: W.space) {
             Text(value).font(theme.figure(size)).lineLimit(1).minimumScaleFactor(W.figureScale)
-                .displayInk(rest: rest, large: true)
                 .foregroundStyle(dim ? W.lowPower : theme.work)
-                .contentTransition(.numericText(value: Double(count ?? 0)))
-                .animation(reduce || dim || count == nil ? nil : W.landing, value: count)
             if !unit.isEmpty {
                 Text(unit).glance(W.title).foregroundStyle(dim ? W.lowPower : W.detail)
                     .layoutPriority(1)
@@ -126,18 +118,28 @@ struct ActionLine: View {
     var destructive = false
 
     var body: some View {
-        let color = destructive ? W.warning : theme.action
-        HStack(spacing: W.gap) {
-            Text(title).glance(destructive ? W.reading : W.title)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: symbol).font(W.title)
-                .foregroundStyle(destructive ? color : W.field)
-                .frame(width: W.touch, height: W.touch)
-                .background(destructive ? color.opacity(0.18) : color, in: Circle())
-                .accessibilityHidden(true)
-        }.foregroundStyle(destructive ? W.warning : W.ink)
-            .opacity(enabled ? 1 : W.disabled)
-            .contentShape(Rectangle())
+        if !destructive {
+            Label(title, systemImage: symbol)
+                .fitLine(theme.id == .switchback ? theme.heading(22) : W.title)
+                .foregroundStyle(TrainingTheme.midnight)
+                .frame(maxWidth: .infinity, minHeight: W.touch)
+                .background { ThemeKey(secondary: false, wrist: true) }
+                .opacity(enabled ? 1 : W.disabled)
+                .contentShape(Rectangle())
+        } else {
+            let color = destructive ? W.warning : theme.action
+            HStack(spacing: W.gap) {
+                Text(title).glance(destructive ? W.reading : W.title)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: symbol).font(W.title)
+                    .foregroundStyle(destructive ? color : W.field)
+                    .frame(width: W.touch, height: W.touch)
+                    .background(destructive ? color.opacity(0.18) : color, in: Circle())
+                    .accessibilityHidden(true)
+            }.foregroundStyle(destructive ? W.warning : W.ink)
+                .opacity(enabled ? 1 : W.disabled)
+                .contentShape(Rectangle())
+        }
     }
 }
 
@@ -198,7 +200,7 @@ struct WatchColumn<Content: View>: View {
 /// The theme marks are the scale itself. An unlit slice is still drawn, so
 /// the number of slices remaining is readable in monochrome.
 struct ScaleTrack: View {
-    enum Mode { case remaining, week, effort, dial }
+    enum Mode { case week, effort, dial }
     @Environment(\.trainingTheme) private var theme
     @Environment(\.isLuminanceReduced) private var dim
     var mode: Mode
@@ -212,25 +214,14 @@ struct ScaleTrack: View {
             let gap = min(W.tight, pitch * 0.24)
             for (i, on) in values.enumerated() {
                 let marked = i == pointer
-                let fraction = Double(i + 1) / Double(values.count)
-                let color: Color = switch theme.id {
-                case .forge: marked ? theme.plate : theme.action
-                case .bumperPlate: TrainingTheme.plates[(i / 2) % 4]
-                case .thermal: TrainingTheme.temperature(0.18 + fraction * 0.82)
-                case .meetPoster: marked ? theme.action : TrainingTheme.pink
-                case .wallTimer: mode == .remaining ? TrainingTheme.red : theme.action
-                }
+                let color = marked ? theme.plate : theme.action
                 let fill = dim ? W.lowPower : color
                 let h = size.height * (marked ? 1 : mode == .dial ? (i + phase).isMultiple(of: 5) ? 0.7 : 0.36 : on ? 0.8 : 0.33)
                 let rect = CGRect(x: CGFloat(i) * pitch + gap / 2, y: (size.height - h) / 2,
                                   width: pitch - gap, height: h)
-                if theme.id == .meetPoster && on && !marked && mode != .dial {
-                    TrainingMarks.dots(in: rect, color: fill, pitch: min(4, pitch / 2), context: &context)
-                } else {
-                    let corner: CGFloat = theme.id == .wallTimer || theme.id == .meetPoster ? 0 : min(3, pitch / 4)
-                    let path = Path(roundedRect: rect, cornerRadius: corner)
-                    context.fill(path, with: .color(marked || on ? fill : W.ink.opacity(0.32)))
-                }
+                let corner: CGFloat = theme.id == .switchback ? 0 : min(3, pitch / 4)
+                let path = Path(roundedRect: rect, cornerRadius: corner)
+                context.fill(path, with: .color(marked || on ? fill : W.ink.opacity(0.32)))
             }
         }.accessibilityHidden(true)
     }

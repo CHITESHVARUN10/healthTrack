@@ -26,7 +26,7 @@ struct ThemePicker: View {
                             .environment(\.trainingTheme, theme)
                             .environment(\.colorScheme, theme.scheme ?? mode)
                     }.buttonStyle(.plain)
-                        .accessibilityElement(children: .ignore)
+                        .accessibilityIdentifier("theme.\(id.rawValue)")
                         .accessibilityLabel(id.displayName)
                         .accessibilityValue("\(reps) reps")
                         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -57,15 +57,19 @@ private struct ThemeExample: View {
         AdaptiveRow {
             VStack(alignment: .leading, spacing: 7) {
                 Text(theme.id.displayName)
-                    .font(theme.id == .forge ? .title2.bold().width(.condensed) : theme.heading(size))
+                    .font(theme.heading(size))
                     .minimumScaleFactor(0.8)
-                RepProgress(durations: values).frame(height: 32)
+                if theme.id == .switchback {
+                    TrailScene(progress: Double(reps) / 10).frame(height: 88).clipShape(PixelKey())
+                } else {
+                    ImprintBloom(count: reps, durations: values).frame(height: 94)
+                }
             }
             Spacer(minLength: 0)
             HStack(spacing: 14) {
-                Text(theme.id == .wallTimer ? String(format: "%02d", reps) : "\(reps)")
+                Text("\(reps)")
                     .font(theme.figure(type.isAccessibilitySize ? 60 : 54))
-                    .displayInk(large: true).lineLimit(1).minimumScaleFactor(0.55)
+                    .lineLimit(1).minimumScaleFactor(0.55)
                     .contentTransition(.numericText(value: Double(reps)))
                     .animation(reduce ? nil : WatchTheme.landing, value: reps)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
@@ -74,14 +78,9 @@ private struct ThemeExample: View {
         }
         .padding(.horizontal, 18).padding(.vertical, 13)
         .foregroundStyle(theme.ink(mode))
-        .background(theme.id == .forge ? theme.ink(mode).opacity(0.07) : theme.panel, in: shape)
+        .background(theme.panel, in: shape)
         .overlay {
-            if selected || theme.id == .meetPoster {
-                shape.strokeBorder(selected ? theme.accent(mode) : TrainingTheme.printInk, lineWidth: selected ? 3 : 2)
-            }
-        }
-        .background {
-            if theme.id == .meetPoster { shape.fill(TrainingTheme.printInk).offset(x: 3, y: 3) }
+            if selected { shape.strokeBorder(theme.accent(mode), lineWidth: 3) }
         }
         .contentShape(shape)
     }

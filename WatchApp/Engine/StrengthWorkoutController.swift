@@ -404,6 +404,7 @@ final class StrengthWorkoutController: NSObject {
                             exerciseName: currentExercise?.name, setNumber: setNumber, liveReps: liveReps.count, pending: pending,
                             loggedSets: loggedSets, restEndsAt: restEndsAt, plannedExerciseIDs: plannedExercises.map(\.id),
                             completedExerciseIDs: completedExerciseIDs)
+        if !liveReps.isEmpty { snap.repDurations = liveReps.map(\.duration) }
         snap.lastSetRecords = newRecords.isEmpty ? nil : newRecords.map(\.kind)
         return snap
     }

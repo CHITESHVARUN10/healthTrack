@@ -120,9 +120,9 @@ private struct ExerciseLine: View {
                 Text(exercise.name).font(.headline).multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 if let current {
-                    Text(current > 0 ? "\(Forge.number(current)) \(unit.rawValue)" : "Body weight")
+                    Text(current > 0 ? "\(WorkoutFormat.number(current)) \(unit.rawValue)" : "Body weight")
                         .font(theme.figure(29)).foregroundStyle(theme.accent(mode)).fixedSize()
-                        .accessibilityLabel(current > 0 ? "Top weight \(Forge.number(current)) \(unit.rawValue)" : "Body weight")
+                        .accessibilityLabel(current > 0 ? "Top weight \(WorkoutFormat.number(current)) \(unit.rawValue)" : "Body weight")
                 }
             }
             HStack(alignment: .bottom, spacing: 12) {
@@ -130,14 +130,12 @@ private struct ExerciseLine: View {
                     .font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
                     .foregroundStyle(theme.ink(mode).opacity(0.82))
                 Spacer(minLength: 0)
-                if points.count > 1 && theme.id != .forge {
-                    // Height is the top weight; colour is the grind, so a hotter or redder mark means more struggle.
+                if points.count > 1 {
                     let recent = Array(points.suffix(10))
                     let weights = recent.map(\.topWeight)
                     let low = (weights.min() ?? 0) * 0.85
                     let range = max(0.01, (weights.max() ?? 1) - low)
                     TrainingMarks(values: weights.map { ($0 - low) / range },
-                                  heat: recent.map { min(1, ($0.averageGrind ?? 50) / 100) },
                                   selected: recent.count - 1)
                         .frame(width: 92, height: 30)
                 }
@@ -150,7 +148,7 @@ private struct ExerciseLine: View {
         guard let new else { return "No recent sets" }
         guard let old else { return "No earlier month to compare" }
         let delta = ((new - old) * 100).rounded() / 100
-        let weight = delta == 0 ? "Same load" : "\(delta > 0 ? "+" : "")\(Forge.number(delta)) \(unit.rawValue)"
+        let weight = delta == 0 ? "Same load" : "\(delta > 0 ? "+" : "")\(WorkoutFormat.number(delta)) \(unit.rawValue)"
         guard let grind else { return weight + ", no comparable grind scores" }
         guard abs(grind) >= 3 else { return weight + ", similar effort" }
         return "\(weight), \(Int(abs(grind).rounded())) points \(grind < 0 ? "less" : "more") grind"
@@ -228,10 +226,10 @@ struct ExerciseDetail: View {
             if let key {
                 Menu {
                     ForEach(keys, id: \.self) { k in
-                        Button("\(Forge.number(Double(k) * stride)) \(unit.rawValue)") { selectedBucket = k }
+                        Button("\(WorkoutFormat.number(Double(k) * stride)) \(unit.rawValue)") { selectedBucket = k }
                     }
                 } label: {
-                    Label("Around \(Forge.number(Double(key) * stride)) \(unit.rawValue)", systemImage: "chevron.down").frame(minHeight: 44)
+                    Label("Around \(WorkoutFormat.number(Double(key) * stride)) \(unit.rawValue)", systemImage: "chevron.down").frame(minHeight: 44)
                 }
                 TrendPlot(title: "Matched grind", suffix: "pts", data: series[key] ?? [],
                           note: "Grind adjusted to 10 reps at similar weights. Lower means less struggle. The monthly comparison includes every matched weight.")
@@ -273,7 +271,7 @@ struct TrendPlot: View {
                 PageHeading(title)
                 Spacer()
                 if let point {
-                    Text("\(pace ? Forge.time(point.value) : Forge.number(point.value)) \(suffix)")
+                    Text("\(pace ? WorkoutFormat.time(point.value) : WorkoutFormat.number(point.value)) \(suffix)")
                         .font(theme.figure(31)).foregroundStyle(theme.accent(mode))
                 }
             }
@@ -282,11 +280,6 @@ struct TrendPlot: View {
                     .font(.subheadline).foregroundStyle(.logSecondary)
                 Chart(data) { sample in
                     marks(sample, chosen: point.date == sample.date)
-                }
-                .chartPlotStyle { plot in
-                    plot.background {
-                        if theme.id == .wallTimer { Rectangle().fill(ChartTile.paint(TrainingTheme.steel, pitch: 6)) }
-                    }
                 }
                 .chartYScale(domain: domain)
                 .chartXScale(range: .plotDimension(padding: 22))
@@ -302,7 +295,7 @@ struct TrendPlot: View {
                         AxisGridLine()
                         AxisValueLabel {
                             if let n = axis.as(Double.self) {
-                                Text(pace ? Forge.time(n) : Forge.number(n, digits: 1))
+                                Text(pace ? WorkoutFormat.time(n) : WorkoutFormat.number(n, digits: 1))
                             }
                         }
                     }
@@ -323,10 +316,7 @@ struct TrendPlot: View {
     /// Bars and areas need a floor. It sits below the lowest reading so small changes stay visible.
     private var floor: Double { low - span * 0.45 }
     private var domain: ClosedRange<Double> {
-        theme.id == .forge ? (low - span * 0.08)...(high + span * 0.08) : floor...(high + span * 0.1)
-    }
-    private var barWidth: MarkDimension {
-        .fixed(max(4, min(18, 280 / CGFloat(max(1, data.count)) * 0.62)))
+        floor...(high + span * 0.1)
     }
 
     /// Each theme draws the same series in its own print language.
@@ -334,85 +324,25 @@ struct TrendPlot: View {
     private func marks(_ sample: Sample, chosen: Bool) -> some ChartContent {
         let x = PlottableValue.value("Date", sample.date)
         let y = PlottableValue.value(title, sample.value)
-        if theme.id == .bumperPlate {
-            // Heavier readings load bigger plates: red 25, blue 20, yellow 15, green 10.
-            let level = (sample.value - low) / span
-            let plate = TrainingTheme.plates[level > 0.75 ? 0 : level > 0.5 ? 1 : level > 0.25 ? 2 : 3]
-            BarMark(x: x, yStart: .value("Floor", floor), yEnd: y, width: barWidth)
-                .foregroundStyle(plate)
-                .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-                .opacity(chosen ? 1 : 0.88)
-        } else if theme.id == .thermal {
+        if theme.id == .imprint {
             AreaMark(x: x, yStart: .value("Floor", floor), yEnd: y)
                 .interpolationMethod(.monotone)
-                .foregroundStyle(LinearGradient(colors: [TrainingTheme.heat[1].opacity(0.25), TrainingTheme.heat[2].opacity(0.75), TrainingTheme.heat[3]],
-                                                startPoint: .bottom, endPoint: .top))
-            LineMark(x: x, y: y)
-                .interpolationMethod(.monotone)
-                .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                .foregroundStyle(TrainingTheme.heat[5])
-            if chosen {
-                PointMark(x: x, y: y).symbolSize(260).foregroundStyle(TrainingTheme.heat[3].opacity(0.45))
-                PointMark(x: x, y: y).symbolSize(70).foregroundStyle(TrainingTheme.heat[5])
-            }
-        } else if theme.id == .meetPoster {
+                .foregroundStyle(LinearGradient(colors: [TrainingTheme.lilac.opacity(0.54), .clear],
+                                                startPoint: .top, endPoint: .bottom))
+            LineMark(x: x, y: y).interpolationMethod(.monotone)
+                .lineStyle(StrokeStyle(lineWidth: 3)).foregroundStyle(theme.accent(mode))
+            PointMark(x: x, y: y).symbolSize(chosen ? 115 : 28).foregroundStyle(chosen ? Color.orange : theme.accent(mode))
+        } else if theme.id == .switchback {
             AreaMark(x: x, yStart: .value("Floor", floor), yEnd: y)
-                .interpolationMethod(.stepCenter)
-                .foregroundStyle(ChartTile.paint(TrainingTheme.pink, pitch: 7))
-            LineMark(x: x, y: y)
-                .interpolationMethod(.stepCenter)
-                .lineStyle(StrokeStyle(lineWidth: 3))
-                .foregroundStyle(TrainingTheme.blue)
-            if chosen {
-                PointMark(x: x, y: y).symbol(.square).symbolSize(150).foregroundStyle(TrainingTheme.printInk)
-                PointMark(x: x, y: y).symbol(.square).symbolSize(110).foregroundStyle(TrainingTheme.pink)
-            }
-        } else if theme.id == .wallTimer {
-            BarMark(x: x, yStart: .value("Floor", floor), yEnd: y, width: barWidth)
-                .foregroundStyle(ChartTile.paint(chosen ? TrainingTheme.cyan : TrainingTheme.amber, pitch: 6, glow: true))
-        } else {
-            LineMark(x: x, y: y)
-                .lineStyle(StrokeStyle(lineWidth: 3, lineJoin: .round))
-            if corrected.contains(sample.date) {
-                PointMark(x: x, y: y).symbol(.square).symbolSize(100)
-            } else {
-                PointMark(x: x, y: y).symbolSize(32)
-            }
-            if chosen {
-                PointMark(x: x, y: y).symbolSize(90).foregroundStyle(theme.plate)
-            }
+                .interpolationMethod(.stepCenter).foregroundStyle(TrainingTheme.mint.opacity(0.15))
+            LineMark(x: x, y: y).interpolationMethod(.stepCenter)
+                .lineStyle(StrokeStyle(lineWidth: 3)).foregroundStyle(TrainingTheme.mint)
+            PointMark(x: x, y: y).symbol(.square).symbolSize(chosen ? 130 : 44).foregroundStyle(TrainingTheme.gold)
         }
-        if theme.id != .forge && corrected.contains(sample.date) {
+        if corrected.contains(sample.date) {
             // Runs whose distance was corrected from the treadmill console keep their square marker in every theme.
             PointMark(x: x, y: y).symbol(.square).symbolSize(70).foregroundStyle(theme.ink(mode))
         }
-    }
-}
-
-/// Repeating dot tiles for halftone print and LED panels, used as a chart fill.
-enum ChartTile {
-    @MainActor private static var cache: [String: Image] = [:]
-
-    @MainActor static func paint(_ color: Color, pitch: CGFloat, glow: Bool = false) -> ImagePaint {
-        let key = "\(color.description)|\(pitch)|\(glow)"
-        let image = cache[key] ?? {
-            let scale: CGFloat = 3
-            let side = pitch * scale
-            let ui = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
-                let diameter = side * (glow ? 0.7 : 0.62)
-                let inset = (side - diameter) / 2
-                let dot = CGRect(x: inset, y: inset, width: diameter, height: diameter)
-                if glow {
-                    context.cgContext.setShadow(offset: .zero, blur: scale * 1.5, color: UIColor(color).withAlphaComponent(0.8).cgColor)
-                }
-                UIColor(color).setFill()
-                (glow ? UIBezierPath(roundedRect: dot, cornerRadius: scale * 0.6) : UIBezierPath(ovalIn: dot)).fill()
-            }
-            let made = Image(uiImage: ui)
-            cache[key] = made
-            return made
-        }()
-        return ImagePaint(image: image, scale: 1 / 3)
     }
 }
 

@@ -54,11 +54,19 @@ struct PhoneCardioView: View {
                 Spacer()
                 HeartReading(bpm: cardio.heartRate)
             }
-            Text("\(Forge.number(cardio.distance / 1000)) km").font(theme.figure(64))
-            TimelineView(.periodic(from: .now, by: 1)) { time in
-                LabeledContent("Moving time", value: Forge.time(cardio.elapsed(at: time.date)))
+            Text("\(WorkoutFormat.number(cardio.distance / 1000)) km").font(theme.figure(64))
+                .frame(maxWidth: .infinity, alignment: .center)
+            if theme.id == .imprint {
+                PaceWaves(pace: cardio.speed > 0.3 ? 1000 / cardio.speed : nil)
+                    .frame(height: 164).padding(.horizontal, -22)
+            } else if theme.id == .switchback {
+                TrailScene(progress: cardio.distance.truncatingRemainder(dividingBy: 1000) / 1000, camp: cardio.paused)
+                    .frame(height: 225).padding(.horizontal, -22)
             }
-            LabeledContent("Pace", value: cardio.speed > 0.3 ? "\(Forge.time(1000 / cardio.speed)) /km" : "–")
+            TimelineView(.periodic(from: .now, by: 1)) { time in
+                LabeledContent("Moving time", value: WorkoutFormat.time(cardio.elapsed(at: time.date)))
+            }
+            LabeledContent("Pace", value: cardio.speed > 0.3 ? "\(WorkoutFormat.time(1000 / cardio.speed)) /km" : "–")
             if !cardio.status.isEmpty { Text(cardio.status).foregroundStyle(.logSecondary) }
             Button(cardio.paused ? "Resume" : "Pause") { cardio.toggle() }.buttonStyle(LiftButton())
             Button("End workout") {
@@ -84,7 +92,7 @@ private struct FinishCardio: View {
     let saved: (CardioSession) -> Void
 
     init(meters: Double, saved: @escaping (CardioSession) -> Void) {
-        _distance = State(initialValue: Forge.number(meters / 1000, digits: 3))
+        _distance = State(initialValue: WorkoutFormat.number(meters / 1000, digits: 3))
         self.saved = saved
     }
 

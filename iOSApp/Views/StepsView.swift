@@ -71,7 +71,7 @@ struct StepsView: View {
                 LabeledContent("Daily average", value: Int((total / Double(data.count)).rounded()).formatted())
                 LabeledContent("Total steps", value: Int(total.rounded()).formatted())
                 if let distance, distance > 0 {
-                    LabeledContent("Walking and running", value: "\(Forge.number(distance / 1000)) km")
+                    LabeledContent("Walking and running", value: "\(WorkoutFormat.number(distance / 1000)) km")
                 }
                 Text("Health combines phone and watch readings. Days without step data count as zero.")
                     .font(.footnote).foregroundStyle(.logSecondary)
@@ -139,7 +139,7 @@ struct SeriesDescription: AXChartDescriptorRepresentable {
         let points = zip(labels, data).map { AXDataPoint(x: $0.0, y: $0.1.value) }
         let series = AXDataSeriesDescriptor(name: title, isContinuous: true, dataPoints: points)
         let summary = data.last.map { latest in
-            let value = pace ? Forge.time(latest.value) + " per kilometre" : "\(Forge.number(latest.value)) \(unit)"
+            let value = pace ? WorkoutFormat.time(latest.value) + " per kilometre" : "\(WorkoutFormat.number(latest.value)) \(unit)"
             return "\(data.count) readings. Latest, \(value) on \(labels.last ?? "")."
         }
         return AXChartDescriptor(title: title, summary: summary, xAxis: x, yAxis: y,

@@ -145,7 +145,7 @@ private struct MediaGroup: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 9))
                                 .overlay(alignment: .bottomLeading) {
                                     if row.kind == .video {
-                                        Label(row.durationSeconds.map(Forge.time) ?? "Video", systemImage: "play.fill")
+                                        Label(row.durationSeconds.map(WorkoutFormat.time) ?? "Video", systemImage: "play.fill")
                                             .font(.caption.bold()).padding(6).foregroundStyle(.white)
                                             .background(.black.opacity(0.72), in: Capsule()).padding(5)
                                     }

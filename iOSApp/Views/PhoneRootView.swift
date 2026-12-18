@@ -124,50 +124,13 @@ struct DayHeading: View {
     @ScaledMetric(relativeTo: .largeTitle) private var titleSize = 56.0
 
     var body: some View {
-        if theme.id != .forge {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Label("Day \(index + 1) of \(count)", systemImage: "chevron.down")
-                        .font(.subheadline.bold()).foregroundStyle(theme.accent(mode))
-                    Text(theme.id == .bumperPlate ? title.uppercased() : title)
-                        .font(theme.heading(min(78, titleSize * 1.15)))
-                        .lineLimit(2).minimumScaleFactor(0.55).multilineTextAlignment(.leading)
-                        .modifier(HeadingInk())
-                }
-                Spacer(minLength: 0)
-                if theme.id != .thermal {
-                    DayMark(count: count, index: index).frame(width: 94, height: 88).accessibilityHidden(true)
-                }
-            }.contentShape(Rectangle())
-        } else {
-        VStack(alignment: .leading, spacing: 3) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    name.fixedSize()
-                    Spacer(minLength: 0)
-                    bar.frame(width: 150, height: 84)
-                }
-                VStack(alignment: .leading) { name; bar.frame(width: 145, height: 62) }
-            }
-        }
-    }
-
-    }
-
-    private struct HeadingInk: ViewModifier {
-        @Environment(\.trainingTheme) private var theme
-        func body(content: Content) -> some View {
-            if theme.id == .meetPoster { content.displayInk(large: true) } else { content }
-        }
-    }
-
-    private var name: some View {
-        Text(title).font(.system(size: min(78, titleSize), weight: .heavy).width(.condensed))
-            .lineLimit(3).minimumScaleFactor(0.6)
-    }
-
-    private var bar: some View {
-        Sleeve(count: count, selected: index).rotationEffect(.degrees(-9))
+        VStack(spacing: 6) {
+            DayMark(count: count, index: index).frame(height: theme.id == .switchback ? 220 : 175)
+            Label("Day \(index + 1) of \(count)", systemImage: "chevron.down")
+                .font(.subheadline.bold()).foregroundStyle(theme.accent(mode))
+            Text(title).font(theme.heading(min(70, titleSize)))
+                .lineLimit(2).minimumScaleFactor(0.55).multilineTextAlignment(.center)
+        }.frame(maxWidth: .infinity).contentShape(Rectangle())
     }
 }
 

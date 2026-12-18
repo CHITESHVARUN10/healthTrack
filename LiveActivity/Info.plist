@@ -27,11 +27,8 @@
 	</dict>
 	<key>UIAppFonts</key>
 	<array>
-		<string>BigShouldersDisplay.ttf</string>
-		<string>Unbounded.ttf</string>
-		<string>BricolageGrotesque.ttf</string>
-		<string>Doto.ttf</string>
-		<string>BarlowSemiCondensed.ttf</string>
+		<string>Manrope.ttf</string>
+		<string>Jersey10.ttf</string>
 	</array>
 </dict>
 </plist>

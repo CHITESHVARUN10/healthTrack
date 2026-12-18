@@ -20,7 +20,7 @@ public struct AthleteProfile: Codable, Hashable, Sendable {
 
     public init(birthYear: Int? = nil, restingHeartRate: Double = 62, maxHeartRateOverride: Double? = nil,
                 unit: WeightUnit = .kg, defaultRestSeconds: Int = 90, weighInIntervalDays: Int = 7, checkInHour: Int = 8,
-                theme: AppTheme = .forge, updatedAt: Date = .distantPast) {
+                theme: AppTheme = .imprint, updatedAt: Date = .distantPast) {
         self.birthYear = birthYear
         self.restingHeartRate = restingHeartRate
         self.maxHeartRateOverride = maxHeartRateOverride

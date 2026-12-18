@@ -16,6 +16,7 @@ nonisolated struct WorkoutActivityAttributes: ActivityAttributes {
         var setNumber: Int
         /// Reps counted so far (lifting) or detected for the set being logged.
         var reps: Int
+        var previousReps: Int?
         var heartRate: Int?
         var restStartedAt: Date?
         var restEndsAt: Date?
@@ -54,6 +55,7 @@ nonisolated extension WorkoutActivityAttributes.ContentState {
         exercise = snapshot.exerciseName
         setNumber = snapshot.setNumber
         reps = snapshot.phase == .logging ? snapshot.pending?.detectedReps ?? snapshot.liveReps : snapshot.liveReps
+        previousReps = snapshot.loggedSets.last?.reps
         heartRate = snapshot.heartRate.map { Int($0.rounded()) }
         self.restStartedAt = restStartedAt
         restEndsAt = snapshot.restEndsAt

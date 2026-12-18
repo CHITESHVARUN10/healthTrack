@@ -2,17 +2,16 @@
 
 Both galleries use watchOS 27.2 simulator captures. Select an image for its native resolution. The watch opens on the metrics page during training. Swipe down for controls and up for set history or intervals.
 
-The DEBUG launch arguments `-watchSample live -reviewTheme thermal` show a sample workout without recording a session. Use the sample names below with `forge`, `bumperPlate`, `thermal`, `meetPoster` or `wallTimer`. Large samples use the first accessibility text size. Dim samples simulate reduced luminance.
+The DEBUG launch arguments `-watchSample live -reviewTheme imprint` show a sample workout without recording a session. Use the sample names below with `imprint` or `switchback`. Large samples use the first accessibility text size. Dim samples simulate reduced luminance.
 
 ## Ultra 2, 49 mm
 
 | Theme | Today | Live set | Rest | Log |
 |---|---|---|---|---|
-| Forge | [![home](49mm/home.png)](49mm/home.png) | [![live](49mm/live.png)](49mm/live.png) | [![rest](49mm/rest.png)](49mm/rest.png) | [![log](49mm/log.png)](49mm/log.png) |
-| Bumper plate | [![bumperPlate-home](49mm/bumperPlate-home.png)](49mm/bumperPlate-home.png) | [![bumperPlate-live](49mm/bumperPlate-live.png)](49mm/bumperPlate-live.png) | [![bumperPlate-rest](49mm/bumperPlate-rest.png)](49mm/bumperPlate-rest.png) | [![bumperPlate-log](49mm/bumperPlate-log.png)](49mm/bumperPlate-log.png) |
-| Thermal | [![thermal-home](49mm/thermal-home.png)](49mm/thermal-home.png) | [![thermal-live](49mm/thermal-live.png)](49mm/thermal-live.png) | [![thermal-rest](49mm/thermal-rest.png)](49mm/thermal-rest.png) | [![thermal-log](49mm/thermal-log.png)](49mm/thermal-log.png) |
-| Meet poster | [![meetPoster-home](49mm/meetPoster-home.png)](49mm/meetPoster-home.png) | [![meetPoster-live](49mm/meetPoster-live.png)](49mm/meetPoster-live.png) | [![meetPoster-rest](49mm/meetPoster-rest.png)](49mm/meetPoster-rest.png) | [![meetPoster-log](49mm/meetPoster-log.png)](49mm/meetPoster-log.png) |
-| Wall timer | [![wallTimer-home](49mm/wallTimer-home.png)](49mm/wallTimer-home.png) | [![wallTimer-live](49mm/wallTimer-live.png)](49mm/wallTimer-live.png) | [![wallTimer-rest](49mm/wallTimer-rest.png)](49mm/wallTimer-rest.png) | [![wallTimer-log](49mm/wallTimer-log.png)](49mm/wallTimer-log.png) |
+| Imprint | [![imprint-home](49mm/imprint-home.png)](49mm/imprint-home.png) | [![imprint-live](49mm/imprint-live.png)](49mm/imprint-live.png) | [![imprint-rest](49mm/imprint-rest.png)](49mm/imprint-rest.png) | [![imprint-log](49mm/imprint-log.png)](49mm/imprint-log.png) |
+| Switchback | [![switchback-home](49mm/switchback-home.png)](49mm/switchback-home.png) | [![switchback-live](49mm/switchback-live.png)](49mm/switchback-live.png) | [![switchback-rest](49mm/switchback-rest.png)](49mm/switchback-rest.png) | [![switchback-log](49mm/switchback-log.png)](49mm/switchback-log.png) |
+
+### Earlier screen captures
 
 ### Today
 
@@ -94,11 +93,10 @@ The DEBUG launch arguments `-watchSample live -reviewTheme thermal` show a sampl
 
 | Theme | Today | Live set | Rest | Log |
 |---|---|---|---|---|
-| Forge | [![home](42mm/home.png)](42mm/home.png) | [![live](42mm/live.png)](42mm/live.png) | [![rest](42mm/rest.png)](42mm/rest.png) | [![log](42mm/log.png)](42mm/log.png) |
-| Bumper plate | [![bumperPlate-home](42mm/bumperPlate-home.png)](42mm/bumperPlate-home.png) | [![bumperPlate-live](42mm/bumperPlate-live.png)](42mm/bumperPlate-live.png) | [![bumperPlate-rest](42mm/bumperPlate-rest.png)](42mm/bumperPlate-rest.png) | [![bumperPlate-log](42mm/bumperPlate-log.png)](42mm/bumperPlate-log.png) |
-| Thermal | [![thermal-home](42mm/thermal-home.png)](42mm/thermal-home.png) | [![thermal-live](42mm/thermal-live.png)](42mm/thermal-live.png) | [![thermal-rest](42mm/thermal-rest.png)](42mm/thermal-rest.png) | [![thermal-log](42mm/thermal-log.png)](42mm/thermal-log.png) |
-| Meet poster | [![meetPoster-home](42mm/meetPoster-home.png)](42mm/meetPoster-home.png) | [![meetPoster-live](42mm/meetPoster-live.png)](42mm/meetPoster-live.png) | [![meetPoster-rest](42mm/meetPoster-rest.png)](42mm/meetPoster-rest.png) | [![meetPoster-log](42mm/meetPoster-log.png)](42mm/meetPoster-log.png) |
-| Wall timer | [![wallTimer-home](42mm/wallTimer-home.png)](42mm/wallTimer-home.png) | [![wallTimer-live](42mm/wallTimer-live.png)](42mm/wallTimer-live.png) | [![wallTimer-rest](42mm/wallTimer-rest.png)](42mm/wallTimer-rest.png) | [![wallTimer-log](42mm/wallTimer-log.png)](42mm/wallTimer-log.png) |
+| Imprint | [![imprint-home](42mm/imprint-home.png)](42mm/imprint-home.png) | [![imprint-live](42mm/imprint-live.png)](42mm/imprint-live.png) | [![imprint-rest](42mm/imprint-rest.png)](42mm/imprint-rest.png) | [![imprint-log](42mm/imprint-log.png)](42mm/imprint-log.png) |
+| Switchback | [![switchback-home](42mm/switchback-home.png)](42mm/switchback-home.png) | [![switchback-live](42mm/switchback-live.png)](42mm/switchback-live.png) | [![switchback-rest](42mm/switchback-rest.png)](42mm/switchback-rest.png) | [![switchback-log](42mm/switchback-log.png)](42mm/switchback-log.png) |
+
+### Earlier screen captures
 
 ### Today
 

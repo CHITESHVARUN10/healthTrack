@@ -157,27 +157,30 @@ struct Dashboard<Days: View, Cardio: View>: View {
     var body: some View {
         NavigationStack {
             WatchColumn {
-                HStack(spacing: W.gap) {
-                    VStack(alignment: .leading, spacing: W.flush) {
-                        if let index = plan.index {
-                            Text("Day \(index + 1) of \(plan.days)").glance(W.note).foregroundStyle(theme.action)
+                VStack(spacing: W.gap) {
+                    ZStack {
+                        if theme.id == .imprint {
+                            HStack {
+                                Spacer()
+                                ImprintBloom(count: max(6, plan.days), selected: plan.index).frame(width: 84)
+                            }
                         } else {
-                            Text("Today").glance(W.note).foregroundStyle(theme.action)
+                            TrailScene(progress: Double((plan.index ?? 0) + 1) / Double(max(1, plan.days)), camp: plan.isRest)
+                                .overlay(LinearGradient(colors: [.black.opacity(0.65), .clear],
+                                                        startPoint: .leading, endPoint: .trailing))
+                                .clipShape(PixelKey())
                         }
-                        Text(plan.title ?? "Strength").font(theme.heading(type.isAccessibilitySize ? W.minor : W.heading))
-                            .minimumScaleFactor(W.figureScale)
-                            .lineLimit((plan.title ?? "").count > 10 ? 2 : 1).multilineTextAlignment(.leading)
-                            .displayInk()
-                    }
-                    Spacer(minLength: W.flush)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(plan.index.map { "Day \($0 + 1) of \(plan.days)" } ?? "Today").glance(W.note)
+                                .foregroundStyle(theme.action)
+                            Text(plan.title ?? "Strength").fitLine(theme.heading(36))
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                            .shadow(color: .black, radius: 2, y: 1).padding(.horizontal, W.gap)
+                    }.frame(height: 86)
                     Button(action: start) {
-                        VStack(spacing: W.tight) {
-                            Image(systemName: plan.isRest ? "checkmark" : "play.fill").font(W.title)
-                            Text(plan.isRest ? "Mark" : "Start").fitLine(W.label).padding(.horizontal, W.gap)
-                        }
-                        .frame(width: W.badge, height: W.badge).foregroundStyle(W.field)
-                        .background(theme.plate, in: Circle())
-                    }.handGestureShortcut(.primaryAction).accessibilityLabel(plan.isRest ? "Mark rest day" : "Start workout")
+                        ActionLine(title: plan.isRest ? "Mark rest day" : "Start workout",
+                                   symbol: plan.isRest ? "checkmark" : "play.fill")
+                    }.buttonStyle(.plain).handGestureShortcut(.primaryAction)
                 }
                 VStack(alignment: .leading, spacing: W.tight) {
                     if let first = plan.exercises.first {

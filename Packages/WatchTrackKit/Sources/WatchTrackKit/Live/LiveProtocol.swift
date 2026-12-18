@@ -59,6 +59,8 @@ public struct LiveSnapshot: Codable, Hashable, Sendable {
     /// 1-based number of the set being done or logged.
     public var setNumber: Int
     public var liveReps: Int
+    /// Older watches send only the count. Keep missing timing distinct from measured reps.
+    public var repDurations: [Double]?
     public var pending: PendingSet?
     /// Sets already logged for the current exercise in this session.
     public var loggedSets: [LoggedSetSummary]

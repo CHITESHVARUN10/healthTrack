@@ -13,6 +13,11 @@ enum DemoData {
                                             exerciseID: "barbell-curl", exerciseName: "Barbell curl",
                                             setNumber: 2, liveReps: 10, pending: pending,
                                             loggedSets: [LoggedSetSummary(reps: 10, weight: 27.5, grind: 43)])
+        snapshot.repDurations = [2.2, 2.4, 2.1, 2.5, 2.8, 2.4, 2.5, 2.7, 3.0, 3.5]
+        if Review.isOneOf("liveSet"), Review.isOneOf("longSet"), let times = snapshot.repDurations {
+            snapshot.repDurations = times + times + times
+            snapshot.liveReps = 3 * times.count
+        }
         if Review.isOneOf("liveRest", "liveSet", "choose") {
             snapshot.pending = nil
             snapshot.phase = Review.isOneOf("liveRest") ? .resting : Review.isOneOf("liveSet") ? .lifting : .choosingExercise

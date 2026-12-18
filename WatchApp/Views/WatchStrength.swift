@@ -15,7 +15,7 @@ struct WatchSet: View {
         strength.newRecords.filter { $0.subjectID == strength.currentExercise?.id }
     }
     private var logged: [String] {
-        strength.loggedSets.map { "\(Forge.number($0.weight)) \(strength.unit.rawValue) × \($0.reps)" }
+        strength.loggedSets.map { "\(WorkoutFormat.number($0.weight)) \(strength.unit.rawValue) × \($0.reps)" }
     }
 
     var body: some View {
@@ -29,12 +29,13 @@ struct WatchSet: View {
             if resting, let end = strength.restEndsAt {
                 TimelineView(.periodic(from: .now, by: 1)) { tick in
                     RestFace(remaining: end.timeIntervalSince(tick.date), total: end.timeIntervalSince(began),
-                             pulse: pulse, next: strength.setNumber, tracking: strength.canCountReps,
-                             records: records.count, skip: strength.skipRest)
+                             pulse: pulse, next: strength.setNumber,
+                             records: records.count, reps: strength.loggedSets.last?.reps ?? 0, skip: strength.skipRest)
                 }
             } else if lifting && strength.canCountReps {
                 RepFace(exercise: exercise, number: strength.setNumber, pulse: pulse,
-                        durations: strength.liveReps.map(\.duration))
+                        durations: strength.liveReps.map(\.duration),
+                        target: strength.loggedSets.last?.reps ?? 10, close: endSet)
             } else {
                 ReadyFace(exercise: exercise, number: strength.setNumber, tracking: strength.canCountReps,
                           lifting: lifting, previous: logged.last ?? previous.first, began: began,
@@ -42,7 +43,9 @@ struct WatchSet: View {
                           action: lifting ? endSet : strength.startSet)
             }
         } details: {
-            SetHistory(exercise: exercise, current: logged, previous: previous, records: records)
+            SetHistory(exercise: exercise, current: logged, previous: previous, records: records,
+                       pulse: lifting ? pulse : nil,
+                       lastRep: strength.liveReps.last?.duration)
         }
         .disabled(closing)
         .onChange(of: strength.heartRate, initial: true) {
@@ -52,7 +55,7 @@ struct WatchSet: View {
             guard let id = strength.currentExercise?.id else { return }
             previous = model.queries.previousSets(exerciseID: id, excluding: strength.snapshot?.sessionID).map {
                 let weight = $0.unit.convert($0.weight, to: strength.unit)
-                return "\(Forge.number(weight)) \(strength.unit.rawValue) × \($0.reps)"
+                return "\(WorkoutFormat.number(weight)) \(strength.unit.rawValue) × \($0.reps)"
             }
         }
     }
@@ -99,41 +102,60 @@ struct LiftControls: View {
 struct RepFace: View {
     @Environment(\.trainingTheme) private var theme
     @Environment(\.isLuminanceReduced) private var dim
-    @Environment(\.dynamicTypeSize) private var type
-    @Environment(\.accessibilityReduceMotion) private var reduce
     let exercise: String
     let number: Int
     let pulse: PulseLine
     let durations: [Double]
+    var target = 10
+    let close: () -> Void
 
     var body: some View {
-        let count = durations.count
-        let digits = theme.id == .wallTimer && count < 10 ? "0\(count)" : "\(count)"
-        VStack(alignment: .leading, spacing: W.tight) {
-            IndexLine("Set \(number)")
-            Text(exercise).fitLine(W.title)
-            HStack(alignment: .lastTextBaseline, spacing: W.space) {
-                Text(digits).font(theme.figure(W.display)).lineLimit(1).minimumScaleFactor(0.28)
-                    .displayInk(large: true)
-                    .contentTransition(.numericText(value: Double(count)))
-                    .animation(dim || reduce ? nil : W.landing, value: count)
-                VStack(alignment: .leading, spacing: W.tight) {
-                    Text(count == 1 ? "rep" : "reps").glance(W.title)
-                    if !dim, let last = durations.last {
-                        Text("\(Forge.number(last, digits: 1)) s per rep").fitLine(W.note)
-                            .foregroundStyle(W.detail)
+        if !dim {
+            let count = durations.count
+            VStack(spacing: 0) {
+                HStack(spacing: 3) {
+                    Image(systemName: "heart.fill").foregroundStyle(theme.heart)
+                    Text(pulse.bpm.map { WorkoutFormat.number($0, digits: 0) } ?? "–")
+                    Spacer()
+                }.glance(W.note).padding(.leading, 7)
+                    .frame(height: W.status, alignment: .bottomLeading)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(pulse.bpm.map { "\(Int($0)) beats per minute" } ?? "Finding pulse")
+                Text("\(exercise) · Set \(number)").fitLine(theme.id == .switchback ? theme.heading(18) : W.note)
+                if theme.id == .imprint {
+                    GeometryReader { proxy in
+                        let side = min(proxy.size.width, proxy.size.height)
+                        ZStack {
+                            ImprintBloom(count: count, durations: durations)
+                            Text("\(count)").font(theme.figure(side * 0.31))
+                                .lineLimit(1).minimumScaleFactor(0.35).frame(width: side * 0.31)
+                                .accessibilityLabel("\(count) reps")
+                        }
                     }
+                } else {
+                    TrailScene(progress: Double(count) / Double(max(1, target)), showSky: true)
+                        .overlay(alignment: .top) {
+                            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                                Text("\(count)").font(theme.figure(36))
+                                Text("/ \(target)").font(theme.figure(18))
+                            }.foregroundStyle(TrainingTheme.midnight).lineLimit(1).minimumScaleFactor(0.5)
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("\(count) reps, flag at \(target)")
+                        }.padding(.horizontal, -W.section).padding(.vertical, 4)
                 }
-            }.frame(maxHeight: .infinity)
-                .accessibilityElement(children: .combine)
-            if !dim && !durations.isEmpty && !type.isAccessibilitySize {
-                let maxTime = max(0.01, durations.max() ?? 1)
-                let minTime = durations.min() ?? 0
-                let heat = durations.map { ($0 - minTime) / max(0.5, maxTime - minTime) + 0.15 }
-                TrainingMarks(values: durations.map { $0 / maxTime }, heat: heat, reps: true)
-                    .frame(height: W.sleeve)
+                Button(action: close) {
+                    ActionLine(title: "End set", symbol: "checkmark")
+                }.buttonStyle(.plain)
             }
-            pulse.padding(.top, W.gap)
+        } else {
+            let count = durations.count
+            VStack(alignment: .leading, spacing: W.tight) {
+                IndexLine("Set \(number)")
+                Text(exercise).fitLine(W.title)
+                Reading("\(count)", count == 1 ? "rep" : "reps", size: W.display)
+                    .frame(maxHeight: .infinity)
+                pulse.padding(.top, W.gap)
+            }
         }
     }
 }
@@ -153,7 +175,24 @@ struct ReadyFace: View {
     var body: some View {
         VStack(alignment: .leading, spacing: W.gap) {
             IndexLine("Set \(number)")
-            Text(exercise).font(theme.heading(W.minor)).minimumScaleFactor(W.scale).lineLimit(2)
+            if !dim && !lifting {
+                ZStack(alignment: .leading) {
+                    if theme.id == .switchback {
+                        TrailScene(progress: 0)
+                            .overlay(LinearGradient(colors: [.black.opacity(0.78), .clear], startPoint: .leading, endPoint: .trailing))
+                            .clipShape(PixelKey())
+                    } else {
+                        HStack {
+                            Spacer()
+                            ImprintBloom(count: 0).aspectRatio(1, contentMode: .fit)
+                        }
+                    }
+                    Text(exercise).fitLine(theme.heading(W.minor)).padding(.horizontal, 6)
+                        .shadow(color: .black, radius: 2)
+                }.frame(maxHeight: .infinity)
+            } else {
+                Text(exercise).font(theme.heading(W.minor)).minimumScaleFactor(W.scale).lineLimit(2)
+            }
             if lifting {
                 Text(began, style: .timer).font(theme.figure(W.heading)).monospacedDigit()
                     .accessibilityLabel("Set time")
@@ -180,36 +219,38 @@ struct RestFace: View {
     let total: TimeInterval
     let pulse: PulseLine
     let next: Int
-    let tracking: Bool
     let records: Int
+    var reps: Int
     let skip: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: W.gap) {
-            IndexLine("Rest")
-            if records > 0 && !dim {
-                Label(records == 1 ? "New best" : "\(records) new bests", systemImage: "trophy.fill")
-                    .glance().foregroundStyle(theme.plate)
-            }
-            Reading(Forge.time(ceil(remaining)), "left", rest: true)
-                .frame(maxHeight: .infinity)
-                .accessibilityLabel("\(Int(max(0, ceil(remaining)))) seconds of rest remaining")
-            if !dim {
-                let slots = 16
-                let lit = Int(ceil(max(0, remaining) / max(total, 1) * Double(slots)))
-                ScaleTrack(mode: .remaining, values: (0..<slots).map { $0 < lit }, pointer: lit - 1)
-                    .frame(height: W.section)
-            }
-            pulse
-            if !dim {
+        if !dim {
+            VStack(spacing: W.tight) {
+                IndexLine(records > 0 ? "New best" : "Rest")
+                ZStack(alignment: theme.id == .imprint ? .center : .top) {
+                    if theme.id == .imprint {
+                        RestRipple(fraction: remaining / max(1, total), reps: reps)
+                    } else {
+                        TrailScene(progress: 0, camp: true, showSky: true).padding(.horizontal, -W.section)
+                    }
+                    Text(WorkoutFormat.time(ceil(remaining)))
+                        .fitLine(theme.figure(theme.id == .imprint ? 28 : 39))
+                        .foregroundStyle(theme.work)
+                        .shadow(color: .black, radius: 2)
+                        .accessibilityLabel("\(Int(max(0, ceil(remaining)))) seconds of rest remaining")
+                }.frame(maxHeight: .infinity)
+                pulse
                 Button(action: skip) {
-                    HStack(spacing: W.gap) {
-                        Text(tracking ? "Lift for set \(next)" : "Next, set \(next)").foregroundStyle(W.detail)
-                        Spacer(minLength: W.flush)
-                        Text("Skip").bold().foregroundStyle(theme.action)
-                        Image(systemName: "forward.end.fill").foregroundStyle(theme.action)
-                    }.glance(W.note).frame(minHeight: W.touch).contentShape(Rectangle())
+                    ActionLine(title: "Skip · Set \(next)", symbol: "forward.end.fill")
                 }.buttonStyle(.plain).handGestureShortcut(.primaryAction).accessibilityLabel("Skip rest")
+            }
+        } else {
+            VStack(alignment: .leading, spacing: W.gap) {
+                IndexLine("Rest")
+                Reading(WorkoutFormat.time(ceil(remaining)), "left")
+                    .frame(maxHeight: .infinity)
+                    .accessibilityLabel("\(Int(max(0, ceil(remaining)))) seconds of rest remaining")
+                pulse
             }
         }
     }
@@ -221,10 +262,16 @@ struct SetHistory: View {
     let current: [String]
     let previous: [String]
     var records: [PersonalRecord] = []
+    var pulse: PulseLine?
+    var lastRep: Double?
 
     var body: some View {
         WatchColumn {
             Text(exercise).font(W.title)
+            if let pulse {
+                pulse
+                if let lastRep { MetricLine(name: "Last rep", value: "\(WorkoutFormat.number(lastRep)) s") }
+            }
             ForEach(records) { record in
                 Label(record.kind.displayName, systemImage: "trophy.fill").font(W.note).foregroundStyle(theme.plate)
             }
@@ -279,7 +326,7 @@ struct StrengthSummary: View {
                 duration: summary.duration, records: strength.workoutRecords, weightUnit: strength.unit,
                 done: strength.dismissSummary) {
             MetricLine(name: "Exercises", value: "\(summary.exercises)")
-            MetricLine(name: "Lifted", value: "\(Forge.number(summary.volume)) \(strength.unit.rawValue)")
+            MetricLine(name: "Lifted", value: "\(WorkoutFormat.number(summary.volume)) \(strength.unit.rawValue)")
             Vitals(heart: summary.averageHeartRate, energy: summary.activeEnergy)
         }
     }

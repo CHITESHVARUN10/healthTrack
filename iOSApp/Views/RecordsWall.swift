@@ -5,12 +5,12 @@ import WatchTrackKit
 private extension PersonalRecord {
     func label(_ amount: Double, in unit: WeightUnit) -> String {
         switch kind {
-        case .fastestPace: return "\(Forge.time(amount)) /km"
-        case .longestDistance: return "\(Forge.number(amount / 1000)) km"
-        case .topSprintSpeed: return "\(Forge.number(amount * 3.6, digits: 1)) km/h"
+        case .fastestPace: return "\(WorkoutFormat.time(amount)) /km"
+        case .longestDistance: return "\(WorkoutFormat.number(amount / 1000)) km"
+        case .topSprintSpeed: return "\(WorkoutFormat.number(amount * 3.6, digits: 1)) km/h"
         case .mostReps: return "\(Int(amount)) reps"
-        case .manual where subjectID.hasPrefix("cardio-"): return "\(Forge.number(amount / 1000)) km"
-        default: return "\(Forge.number(WeightUnit.kg.convert(amount, to: unit))) \(unit.rawValue)"
+        case .manual where subjectID.hasPrefix("cardio-"): return "\(WorkoutFormat.number(amount / 1000)) km"
+        default: return "\(WorkoutFormat.number(WeightUnit.kg.convert(amount, to: unit))) \(unit.rawValue)"
         }
     }
 }
@@ -28,7 +28,7 @@ struct RecordNotice: View {
                 }
                 Spacer()
             }
-            .padding(14).foregroundStyle(Forge.iron)
+            .padding(14).foregroundStyle(TrainingTheme.midnight)
             .background(theme.plate, in: RoundedRectangle(cornerRadius: 14))
             .accessibilityElement(children: .combine)
         }
@@ -217,7 +217,7 @@ private struct RecordDetail: View {
                     Text("Previously \(record.label(previous, in: model.profile.unit))").foregroundStyle(.logSecondary)
                 } else { Text(record.isManual ? "Added by hand" : "First result").foregroundStyle(.logSecondary) }
                 if let weight = record.weight, let unit = record.unit, let reps = record.reps {
-                    Text("\(Forge.number(weight)) \(unit.rawValue) × \(reps) reps").font(.headline)
+                    Text("\(WorkoutFormat.number(weight)) \(unit.rawValue) × \(reps) reps").font(.headline)
                 }
                 if let note = record.note { Text(note) }
             }

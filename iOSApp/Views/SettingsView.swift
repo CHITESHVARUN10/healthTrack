@@ -82,8 +82,8 @@ struct SettingsView: View {
             #endif
         }
         .navigationTitle("Settings")
-        .scrollContentBackground(theme.id == .forge ? .automatic : .hidden)
-        .background(theme.id == .forge ? Color.clear : theme.page(mode))
+        .scrollContentBackground(.hidden)
+        .background(theme.page(mode))
         .navigationDestination(isPresented: $choosingTheme) { ThemePicker() }
         #if DEBUG
         .onAppear { if Review.isOneOf("themes") { choosingTheme = true } }
