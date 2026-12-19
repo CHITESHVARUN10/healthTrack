@@ -20,6 +20,7 @@
 		221177A494D03ABCCF07DA01 /* WorkoutActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5209BB499DBC4725157008FC /* WorkoutActivity.swift */; };
 		249D915CF28834A416FAF367 /* WatchFaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2B05CEE1B92FC077B9CC16D /* WatchFaces.swift */; };
 		27D9836A87FB4B6D7D26A0FA /* MediaLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF928C696CF5D2610658DFB1 /* MediaLibrary.swift */; };
+		2A0A27F187F145C2B9F2F9A2 /* ManropeBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 013FBD90AFA7BE1D4610AE3D /* ManropeBold.ttf */; };
 		31508A74013703053F176A7B /* WatchExtras.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E1AE0B7B7699D2B022CF75C /* WatchExtras.swift */; };
 		37CB78A5D35564B95ADAFD8C /* TrainingMarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3ADA7321D62963A8D4F1CFD4 /* TrainingMarks.swift */; };
 		4118976B6853FF40CF2592F9 /* DemoData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55467951C4345C2BE65C2F40 /* DemoData.swift */; };
@@ -32,6 +33,7 @@
 		5BEF12943C001335B936B206 /* RecordsWall.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBE08511725601421748BA9A /* RecordsWall.swift */; };
 		5FB9B84517EBEE9986C2C046 /* WatchTrackKit in Frameworks */ = {isa = PBXBuildFile; productRef = BB34C136C251564E60BDD656 /* WatchTrackKit */; };
 		616A43FD3BA6BAFE74C715ED /* StepsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E19BAAE22D11F77F7CA5E83 /* StepsView.swift */; };
+		61FA69B09CE6F0108018F84A /* ManropeBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 013FBD90AFA7BE1D4610AE3D /* ManropeBold.ttf */; };
 		6BA9644BFB13ABBD7F1F427B /* Manrope-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 5190B3EBF35A6B1FAE0DEB2D /* Manrope-OFL.txt */; };
 		6C630A85556DE315E1C6905D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4AE8E7D8DC288DBBAF655938 /* Assets.xcassets */; };
 		6E30BFE43795E32A1E00E914 /* LiveWorkoutMirror.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB8F7ED0B2344009C5C1C52D /* LiveWorkoutMirror.swift */; };
@@ -39,7 +41,11 @@
 		6F43DD860B4E2331CE6556E1 /* Manrope.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 36D31B14EB5FAE6DEEF3B0DF /* Manrope.ttf */; };
 		705FF0361E9C0174753DAED8 /* BodyScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22DACED4E64B776FDED8F3F9 /* BodyScreen.swift */; };
 		775A7334308873FE77097532 /* ThemePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 554401456C326C9679DBE98C /* ThemePicker.swift */; };
+		78CDA4E8EDEB95B9748FA741 /* ImprintWrist.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC99C8990AA1A9EC71488E06 /* ImprintWrist.swift */; };
+		7AA8E8F74601455CA3F805F9 /* ManropeSemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 9FEB12AC1C05003F370C4633 /* ManropeSemiBold.ttf */; };
 		81F24996AA0E1D4DF0AC52D1 /* Jersey10-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 94C701B44416B71E44C8D23A /* Jersey10-OFL.txt */; };
+		83A8BFFFF326AEF51A524318 /* ManropeMedium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 5FDD1C9DA613291519453933 /* ManropeMedium.ttf */; };
+		869E4EDD9C4146A276EB6B62 /* ImprintStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4E622A9BC45A360278F50DE /* ImprintStyle.swift */; };
 		86D33121CB6A6008DB92FBD0 /* WatchTrackKit in Frameworks */ = {isa = PBXBuildFile; productRef = C8A51241FAB794F27A299CD2 /* WatchTrackKit */; };
 		87374008A1B75EB1AE90F911 /* CardioWorkoutController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D01719BB3289E7BA519C3A2 /* CardioWorkoutController.swift */; };
 		89479445E4EC9B0095F33A3C /* PhoneRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC9E4FE0919582A3F4D8C536 /* PhoneRootView.swift */; };
@@ -50,11 +56,13 @@
 		9412A8C70C93B783FF289F79 /* TrainingMarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3ADA7321D62963A8D4F1CFD4 /* TrainingMarks.swift */; };
 		988698F32AAA4999A32C74C9 /* TapeMeasurements.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7740BBEC4FF4C5751DCB3683 /* TapeMeasurements.swift */; };
 		98981AB87CD2D12F2B1729A9 /* Jersey10.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 3DE4ED39B92F4B7741C98571 /* Jersey10.ttf */; };
+		99B2CF6053F214D051A90E09 /* ManropeSemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 9FEB12AC1C05003F370C4633 /* ManropeSemiBold.ttf */; };
 		9DDBF674293541980B19F018 /* WatchTrackWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D850C1ECE6944C816BA70082 /* WatchTrackWatchApp.swift */; };
 		9FFAB0C919F9ED3613409C29 /* WorkoutActivityViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD8F348619BC51DC7625B013 /* WorkoutActivityViews.swift */; };
 		A0139F1C083D46B1627BE1B1 /* WorkoutArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A4272E250E84A5EA7CB8F4 /* WorkoutArt.swift */; };
 		A117802DC1B377ACBF56529A /* Manrope-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 5190B3EBF35A6B1FAE0DEB2D /* Manrope-OFL.txt */; };
 		A4B26912999DC7A15A093C62 /* TrainingTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = E29D62F0E6B3B5F536A1486A /* TrainingTheme.swift */; };
+		AA47CDD87730B3E9E3AD5D98 /* ManropeBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 013FBD90AFA7BE1D4610AE3D /* ManropeBold.ttf */; };
 		AF7FEC806E8B179D2EE2DC5D /* TrainingTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = E29D62F0E6B3B5F536A1486A /* TrainingTheme.swift */; };
 		B15717E3F5AF533AA9BD7804 /* Trail.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F8A9549F4577826445D435E3 /* Trail.xcassets */; };
 		B349BBA6AC0C163EFB2EBCDE /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0698074E6C21EEDC09E8F84F /* WidgetKit.framework */; };
@@ -63,7 +71,9 @@
 		B5AFC509CC802BB6C2E5BA48 /* TapeFigure.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA3678292742DFB9CC02820E /* TapeFigure.swift */; };
 		B6365E2E0FD1441983736D13 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 226BF57A08FD497758B090B0 /* SettingsView.swift */; };
 		B64C17DFB6A42B4A8EE851AF /* TrainingHighlights.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02E427F835666D41AB1C437E /* TrainingHighlights.swift */; };
+		B7ACF86C7CDC66A449B4009A /* ImprintComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21BDF699FFAF6B940B2DBE67 /* ImprintComparison.swift */; };
 		B8332DDEFFA1A0AB945EBDFA /* Jersey10-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 94C701B44416B71E44C8D23A /* Jersey10-OFL.txt */; };
+		B90DFFBEEA4051EA33ABF094 /* ImprintPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A14BE7A4F6BD93E581309E9 /* ImprintPlan.swift */; };
 		BA067BBC3A6C0BB37282DA72 /* Jersey10.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 3DE4ED39B92F4B7741C98571 /* Jersey10.ttf */; };
 		BB9F8D6A4333B12AFEE23758 /* WatchCardioFaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8585D892C3662CDD813E52B /* WatchCardioFaces.swift */; };
 		BC7569984F822B7132AE12A6 /* Jersey10.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 3DE4ED39B92F4B7741C98571 /* Jersey10.ttf */; };
@@ -76,11 +86,14 @@
 		C7734C481C6C575CCF380DF1 /* WatchStrength.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9951A97ACF2E310A58862485 /* WatchStrength.swift */; };
 		CA64DAA47352A238938093DE /* Review.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E895A69FE888EF755B81ED5 /* Review.swift */; };
 		CDECDEE1E4FEB2F77D858861 /* Trail.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F8A9549F4577826445D435E3 /* Trail.xcassets */; };
+		D084BA8288132BAB7E4FDC8F /* ImprintCharts.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDA585A3DBD508D01463D9BE /* ImprintCharts.swift */; };
 		D2E47260BC34C61EA24D08CC /* WatchTrackApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7110EE30B60B66CF09BD1DD /* WatchTrackApp.swift */; };
 		D473181787FCB97D33721203 /* HistoryScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53A80B324B0623B45D7E6D84 /* HistoryScreen.swift */; };
+		D503BBDE80094C568E704897 /* ManropeSemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 9FEB12AC1C05003F370C4633 /* ManropeSemiBold.ttf */; };
 		D57684952218FA7DAC935CBF /* CaptureScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 186039A4774C136237110956 /* CaptureScreen.swift */; };
 		D6426DE6C2073C68567CE709 /* Manrope.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 36D31B14EB5FAE6DEEF3B0DF /* Manrope.ttf */; };
 		D6990F1B013F20FECEDB6B7C /* TapeWalkthrough.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EA62C2ABD1ABD7CA3B6660F /* TapeWalkthrough.swift */; };
+		DA6DA0C10E504C9A6E2B36DF /* ManropeMedium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 5FDD1C9DA613291519453933 /* ManropeMedium.ttf */; };
 		DC760A2FCC499F14A973BD54 /* MirroredWorkout.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0B29C18911BBB19311F3A54 /* MirroredWorkout.swift */; };
 		DC7DCE0AA85F1BDDA17DD442 /* ProgressScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4850065FC247B15ECBC03F2F /* ProgressScreen.swift */; };
 		E0CF4948A1585AB4F14D7DA6 /* TrainingStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 765F507B7900A7221CC12EB0 /* TrainingStyle.swift */; };
@@ -88,6 +101,7 @@
 		E2055D3B1C55C4E2BBD49393 /* PhoneCardio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37008C8BB8FB1BB1EAC480C0 /* PhoneCardio.swift */; };
 		E46217ED39834DC387B024A6 /* WatchTrackKit in Frameworks */ = {isa = PBXBuildFile; productRef = D75AF37821A827225358AC53 /* WatchTrackKit */; };
 		E500210E06F4AF144CCAF241 /* WorkoutArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A4272E250E84A5EA7CB8F4 /* WorkoutArt.swift */; };
+		E519D53352F2A041C107AE59 /* ManropeMedium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 5FDD1C9DA613291519453933 /* ManropeMedium.ttf */; };
 		E58DBE98B39FDA095ACEC82A /* WorkoutActivityViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD8F348619BC51DC7625B013 /* WorkoutActivityViews.swift */; };
 		E6246EE4665C82D4BC3D0EBE /* UndoNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28C684D46F36F5DD15C9ECEE /* UndoNotice.swift */; };
 		F81027A5E15D6FA473B47E0A /* Trail.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F8A9549F4577826445D435E3 /* Trail.xcassets */; };
@@ -139,11 +153,13 @@
 
 /* Begin PBXFileReference section */
 		008E0EAEC2A46A7B155EFB62 /* WatchTrackWatch.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = WatchTrackWatch.entitlements; sourceTree = "<group>"; };
+		013FBD90AFA7BE1D4610AE3D /* ManropeBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = ManropeBold.ttf; sourceTree = "<group>"; };
 		02E427F835666D41AB1C437E /* TrainingHighlights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrainingHighlights.swift; sourceTree = "<group>"; };
 		0698074E6C21EEDC09E8F84F /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
 		186039A4774C136237110956 /* CaptureScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureScreen.swift; sourceTree = "<group>"; };
 		19ACA04E70CB50754BE9B7DF /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		1CA35D35E1D0DEF447E151C9 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		21BDF699FFAF6B940B2DBE67 /* ImprintComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImprintComparison.swift; sourceTree = "<group>"; };
 		226BF57A08FD497758B090B0 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		22DACED4E64B776FDED8F3F9 /* BodyScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyScreen.swift; sourceTree = "<group>"; };
 		28C684D46F36F5DD15C9ECEE /* UndoNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UndoNotice.swift; sourceTree = "<group>"; };
@@ -164,7 +180,9 @@
 		53A80B324B0623B45D7E6D84 /* HistoryScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryScreen.swift; sourceTree = "<group>"; };
 		554401456C326C9679DBE98C /* ThemePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemePicker.swift; sourceTree = "<group>"; };
 		55467951C4345C2BE65C2F40 /* DemoData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoData.swift; sourceTree = "<group>"; };
+		5A14BE7A4F6BD93E581309E9 /* ImprintPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImprintPlan.swift; sourceTree = "<group>"; };
 		5E98BA63EA3805765A8B7837 /* Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Haptics.swift; sourceTree = "<group>"; };
+		5FDD1C9DA613291519453933 /* ManropeMedium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = ManropeMedium.ttf; sourceTree = "<group>"; };
 		6418B620A39D8ED22ABE6B45 /* ActivityKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ActivityKit.framework; path = System/Library/Frameworks/ActivityKit.framework; sourceTree = SDKROOT; };
 		765F507B7900A7221CC12EB0 /* TrainingStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrainingStyle.swift; sourceTree = "<group>"; };
 		7740BBEC4FF4C5751DCB3683 /* TapeMeasurements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TapeMeasurements.swift; sourceTree = "<group>"; };
@@ -184,6 +202,7 @@
 		9C65F0044D4F55CDF2BACE4E /* RotationEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RotationEditor.swift; sourceTree = "<group>"; };
 		9E895A69FE888EF755B81ED5 /* Review.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Review.swift; sourceTree = "<group>"; };
 		9E8C83ECF2F05AF077D59776 /* LiveActivityController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityController.swift; sourceTree = "<group>"; };
+		9FEB12AC1C05003F370C4633 /* ManropeSemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = ManropeSemiBold.ttf; sourceTree = "<group>"; };
 		A00B15FED2FFFE4593A4BCA1 /* WatchTrackWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = WatchTrackWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1A54013C2708BA65C321C38 /* PhoneCardioTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneCardioTracker.swift; sourceTree = "<group>"; };
 		A8280E74903087CCB7B74EF8 /* WatchTrackLive.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = WatchTrackLive.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -200,10 +219,13 @@
 		E29D62F0E6B3B5F536A1486A /* TrainingTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrainingTheme.swift; sourceTree = "<group>"; };
 		E3BFBC36F32D62ADFF2B2A60 /* WatchSamples.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSamples.swift; sourceTree = "<group>"; };
 		EA3678292742DFB9CC02820E /* TapeFigure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TapeFigure.swift; sourceTree = "<group>"; };
+		EC99C8990AA1A9EC71488E06 /* ImprintWrist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImprintWrist.swift; sourceTree = "<group>"; };
+		EDA585A3DBD508D01463D9BE /* ImprintCharts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImprintCharts.swift; sourceTree = "<group>"; };
 		EE5029F8DBF3A224C7DA6E6E /* WorkoutLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveActivity.swift; sourceTree = "<group>"; };
 		EF928C696CF5D2610658DFB1 /* MediaLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaLibrary.swift; sourceTree = "<group>"; };
 		EFCF28FB921718E180EDD826 /* WorkoutIllustrations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutIllustrations.swift; sourceTree = "<group>"; };
 		F0A4272E250E84A5EA7CB8F4 /* WorkoutArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutArt.swift; sourceTree = "<group>"; };
+		F4E622A9BC45A360278F50DE /* ImprintStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImprintStyle.swift; sourceTree = "<group>"; };
 		F8A9549F4577826445D435E3 /* Trail.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Trail.xcassets; sourceTree = "<group>"; };
 		FB8F7ED0B2344009C5C1C52D /* LiveWorkoutMirror.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveWorkoutMirror.swift; sourceTree = "<group>"; };
 		FBE08511725601421748BA9A /* RecordsWall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordsWall.swift; sourceTree = "<group>"; };
@@ -299,6 +321,10 @@
 				22DACED4E64B776FDED8F3F9 /* BodyScreen.swift */,
 				186039A4774C136237110956 /* CaptureScreen.swift */,
 				53A80B324B0623B45D7E6D84 /* HistoryScreen.swift */,
+				EDA585A3DBD508D01463D9BE /* ImprintCharts.swift */,
+				21BDF699FFAF6B940B2DBE67 /* ImprintComparison.swift */,
+				5A14BE7A4F6BD93E581309E9 /* ImprintPlan.swift */,
+				F4E622A9BC45A360278F50DE /* ImprintStyle.swift */,
 				3FB03A9CE1F91F40DF81A88F /* MediaTimeline.swift */,
 				D0B29C18911BBB19311F3A54 /* MirroredWorkout.swift */,
 				37008C8BB8FB1BB1EAC480C0 /* PhoneCardio.swift */,
@@ -396,6 +422,7 @@
 		AF40000D3F062A8CF8DFA7CD /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				EC99C8990AA1A9EC71488E06 /* ImprintWrist.swift */,
 				3839D659A7C64CEDC938AAB6 /* WatchCardio.swift */,
 				D8585D892C3662CDD813E52B /* WatchCardioFaces.swift */,
 				7E1AE0B7B7699D2B022CF75C /* WatchExtras.swift */,
@@ -465,6 +492,9 @@
 				3DE4ED39B92F4B7741C98571 /* Jersey10.ttf */,
 				5190B3EBF35A6B1FAE0DEB2D /* Manrope-OFL.txt */,
 				36D31B14EB5FAE6DEEF3B0DF /* Manrope.ttf */,
+				013FBD90AFA7BE1D4610AE3D /* ManropeBold.ttf */,
+				5FDD1C9DA613291519453933 /* ManropeMedium.ttf */,
+				9FEB12AC1C05003F370C4633 /* ManropeSemiBold.ttf */,
 			);
 			path = Fonts;
 			sourceTree = "<group>";
@@ -593,6 +623,9 @@
 				98981AB87CD2D12F2B1729A9 /* Jersey10.ttf in Resources */,
 				6BA9644BFB13ABBD7F1F427B /* Manrope-OFL.txt in Resources */,
 				1E3B01F3FF94E95ADA035638 /* Manrope.ttf in Resources */,
+				AA47CDD87730B3E9E3AD5D98 /* ManropeBold.ttf in Resources */,
+				DA6DA0C10E504C9A6E2B36DF /* ManropeMedium.ttf in Resources */,
+				D503BBDE80094C568E704897 /* ManropeSemiBold.ttf in Resources */,
 				F81027A5E15D6FA473B47E0A /* Trail.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -606,6 +639,9 @@
 				BC7569984F822B7132AE12A6 /* Jersey10.ttf in Resources */,
 				C08E2D47348F6EB38BB8672C /* Manrope-OFL.txt in Resources */,
 				6F43DD860B4E2331CE6556E1 /* Manrope.ttf in Resources */,
+				2A0A27F187F145C2B9F2F9A2 /* ManropeBold.ttf in Resources */,
+				83A8BFFFF326AEF51A524318 /* ManropeMedium.ttf in Resources */,
+				7AA8E8F74601455CA3F805F9 /* ManropeSemiBold.ttf in Resources */,
 				CDECDEE1E4FEB2F77D858861 /* Trail.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -618,6 +654,9 @@
 				BA067BBC3A6C0BB37282DA72 /* Jersey10.ttf in Resources */,
 				A117802DC1B377ACBF56529A /* Manrope-OFL.txt in Resources */,
 				D6426DE6C2073C68567CE709 /* Manrope.ttf in Resources */,
+				61FA69B09CE6F0108018F84A /* ManropeBold.ttf in Resources */,
+				E519D53352F2A041C107AE59 /* ManropeMedium.ttf in Resources */,
+				99B2CF6053F214D051A90E09 /* ManropeSemiBold.ttf in Resources */,
 				B15717E3F5AF533AA9BD7804 /* Trail.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -631,6 +670,7 @@
 			files = (
 				87374008A1B75EB1AE90F911 /* CardioWorkoutController.swift in Sources */,
 				6F368C7DD25FD761C3148BE0 /* Haptics.swift in Sources */,
+				78CDA4E8EDEB95B9748FA741 /* ImprintWrist.swift in Sources */,
 				0D1DBBAAF6183341BD0F7E76 /* MotionTracker.swift in Sources */,
 				89AC8F551846FBE32F78596C /* StrengthWorkoutController.swift in Sources */,
 				37CB78A5D35564B95ADAFD8C /* TrainingMarks.swift in Sources */,
@@ -657,6 +697,10 @@
 				D57684952218FA7DAC935CBF /* CaptureScreen.swift in Sources */,
 				4118976B6853FF40CF2592F9 /* DemoData.swift in Sources */,
 				D473181787FCB97D33721203 /* HistoryScreen.swift in Sources */,
+				D084BA8288132BAB7E4FDC8F /* ImprintCharts.swift in Sources */,
+				B7ACF86C7CDC66A449B4009A /* ImprintComparison.swift in Sources */,
+				B90DFFBEEA4051EA33ABF094 /* ImprintPlan.swift in Sources */,
+				869E4EDD9C4146A276EB6B62 /* ImprintStyle.swift in Sources */,
 				05AC4517607A25E5E2423F77 /* LiveActivityController.swift in Sources */,
 				BED3632580CEE5AE3C77023F /* LiveReview.swift in Sources */,
 				6E30BFE43795E32A1E00E914 /* LiveWorkoutMirror.swift in Sources */,

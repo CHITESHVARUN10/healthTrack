@@ -39,6 +39,7 @@ struct PhotosGate<Content: View>: View {
 }
 
 struct MediaTimeline: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(RecentRemoval.self) private var removal
     @Environment(PhoneAppModel.self) private var model
     @Environment(MediaLibrary.self) private var library
@@ -63,13 +64,15 @@ struct MediaTimeline: View {
 
     var body: some View {
         PhotosGate {
-            VStack(spacing: 8) {
-                Button("Guided check-in", systemImage: "camera") { capture = .guided }.buttonStyle(LiftButton())
-                AdaptiveRow {
-                    Button("Record video", systemImage: "video") { capture = .video }
-                    Spacer()
-                    Button("Import", systemImage: "photo.on.rectangle") { importing = true }
-                }.font(.headline).buttonStyle(.bordered).controlSize(.large)
+            if theme.id == .switchback {
+                VStack(spacing: 8) {
+                    Button("Guided check-in", systemImage: "camera") { capture = .guided }.buttonStyle(LiftButton())
+                    AdaptiveRow {
+                        Button("Record video", systemImage: "video") { capture = .video }
+                        Spacer()
+                        Button("Import", systemImage: "photo.on.rectangle") { importing = true }
+                    }.font(.headline).buttonStyle(.bordered).controlSize(.large)
+                }
             }
             if library.missingCount > 0 && library.access == .full {
                 VStack(alignment: .leading) {
@@ -82,10 +85,12 @@ struct MediaTimeline: View {
                 ContentUnavailableView("Line up your first pose", systemImage: "person.crop.rectangle",
                                        description: Text("Follow six poses or import older photos. Add the same pose twice to compare."))
             } else {
-                AdaptiveRow {
-                    PageHeading("Timeline")
-                    Spacer()
-                    Button("Compare", systemImage: "rectangle.split.2x1") { comparing = true }.buttonStyle(.bordered).controlSize(.large)
+                if theme.id == .switchback {
+                    AdaptiveRow {
+                        PageHeading("Timeline")
+                        Spacer()
+                        Button("Compare", systemImage: "rectangle.split.2x1") { comparing = true }.buttonStyle(.bordered).controlSize(.large)
+                    }
                 }
                 LazyVStack(alignment: .leading, spacing: 26) {
                     ForEach(groups, id: \.first?.id) { group in
@@ -94,6 +99,14 @@ struct MediaTimeline: View {
                         }
                     }
                 }
+            }
+            if theme.id == .imprint {
+                VStack(spacing: 0) {
+                    Button { capture = .video } label: { ImprintEntry(title: "Record video") }
+                    ImprintRule()
+                    Button { importing = true } label: { ImprintEntry(title: "Import media") }
+                }.buttonStyle(.plain)
+                Button("Guided check-in", systemImage: "camera") { capture = .guided }.buttonStyle(LiftButton())
             }
         }
         .confirmationDialog("Remove missing entries?", isPresented: $clean, titleVisibility: .visible) {
@@ -123,6 +136,7 @@ struct MediaTimeline: View {
 }
 
 private struct MediaGroup: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(PhoneAppModel.self) private var model
     let date: Date
     let rows: [ProgressMedia]
@@ -130,11 +144,16 @@ private struct MediaGroup: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            AdaptiveRow {
-                Text(date.formatted(date: .abbreviated, time: rows.first?.checkInID == nil ? .omitted : .shortened))
-                    .font(.headline)
-                Spacer()
-                if let weight = rows.compactMap(\.bodyWeightKg).first { Text(model.weightLabel(weight)) }
+            if theme.id == .imprint {
+                ImprintEntry(title: date.formatted(.dateTime.day().month(.wide).year()),
+                             value: rows.compactMap(\.bodyWeightKg).first.map(model.weightLabel) ?? "", arrow: false)
+            } else {
+                AdaptiveRow {
+                    Text(date.formatted(date: .abbreviated, time: rows.first?.checkInID == nil ? .omitted : .shortened))
+                        .font(.headline)
+                    Spacer()
+                    if let weight = rows.compactMap(\.bodyWeightKg).first { Text(model.weightLabel(weight)) }
+                }
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 98, maximum: 175), spacing: 8)], alignment: .leading, spacing: 12) {
                 ForEach(rows.reversed()) { row in

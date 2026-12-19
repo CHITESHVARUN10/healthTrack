@@ -66,6 +66,7 @@ struct WatchRootView: View {
 }
 
 private struct WatchHome: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(WatchAppModel.self) private var model
     @Environment(\.scenePhase) private var phase
     @Query(filter: #Predicate<TrainingSplit> { $0.isActive }) private var splits: [TrainingSplit]
@@ -95,12 +96,22 @@ private struct WatchHome: View {
         let last = sessions.first {
             $0.isFinished && !$0.entries.isEmpty && day != nil && day?.split?.day(for: $0)?.id == day?.id
         }
-        let names = (day?.exerciseIDs ?? []).compactMap { model.queries.exercise(id: $0)?.name }
+        let lifts = (day?.exerciseIDs ?? []).compactMap { model.queries.exercise(id: $0) }
+        let names = lifts.map(\.name)
+        let previous = theme.id == .imprint ? lifts.map { lift -> TodayPlan.Previous? in
+            let sets = sessions.lazy.filter(\.isFinished).flatMap(\.entries)
+                .first { $0.exerciseID == lift.id && !$0.sets.isEmpty }?.orderedSets ?? []
+            let unit = model.profile.unit
+            guard let set = sets.max(by: { $0.unit.convert($0.weight, to: unit) < $1.unit.convert($1.weight, to: unit) }) else { return nil }
+            let weight = WorkoutFormat.number(set.unit.convert(set.weight, to: unit))
+            return TodayPlan.Previous(reps: set.reps, times: set.metrics?.repDurations ?? [],
+                                      detail: "\(sets.count) sets · \(weight) \(unit.rawValue)")
+        } : []
         let data = TodayPlan(title: day?.title, index: day.flatMap { d in split?.position(of: d) }, days: split?.days.count ?? 0,
-                             isRest: day?.isRest ?? false, exercises: names,
+                             isRest: day?.isRest ?? false, exercises: names, previous: previous,
                              previousSets: last?.entries.reduce(0) { $0 + $1.sets.count },
                              steps: steps.map(Int.init), week: week, swapNote: swapNote)
-        Dashboard(plan: data) {
+        Dashboard(plan: data) { first in
             if let day, day.isRest {
                 let writer = SessionWriter(context: model.container.mainContext)
                 let session = writer.startSession(dayTitle: day.title, splitID: split?.id, dayIndex: day.index, dayID: day.id,
@@ -114,6 +125,9 @@ private struct WatchHome: View {
                 busy = true
                 Task {
                     await model.strength.start(day: day, split: day == nil ? nil : split, oneOff: selection == nil ? nil : oneOff)
+                    if let first, lifts.indices.contains(first), model.strength.phase == .choosingExercise {
+                        model.strength.selectExercise(lifts[first])
+                    }
                     busy = false
                 }
             }
@@ -163,11 +177,17 @@ private struct WatchHome: View {
 }
 
 struct TodayPlan {
+    struct Previous {
+        let reps: Int
+        let times: [Double]
+        let detail: String
+    }
     var title: String?
     var index: Int?
     var days = 0
     var isRest = false
     var exercises: [String] = []
+    var previous: [Previous?] = []
     var previousSets: Int?
     var steps: Int?
     var week: [Bool]
@@ -179,7 +199,7 @@ struct Dashboard<Days: View, Cardio: View>: View {
     @Environment(\.trainingTheme) private var theme
     @Environment(\.dynamicTypeSize) private var type
     let plan: TodayPlan
-    let start: () -> Void
+    let start: (Int?) -> Void
     @ViewBuilder let days: () -> Days
     @ViewBuilder let cardio: () -> Cardio
     @State private var choosing = false
@@ -187,71 +207,70 @@ struct Dashboard<Days: View, Cardio: View>: View {
 
     var body: some View {
         NavigationStack {
-            WatchColumn {
-                VStack(spacing: W.gap) {
-                    ZStack {
-                        if theme.id == .imprint {
-                            HStack {
-                                Spacer()
-                                ImprintBloom(count: max(6, plan.days), selected: plan.index).frame(width: 84)
-                            }
-                        } else {
-                            TrailScene(progress: Double((plan.index ?? 0) + 1) / Double(max(1, plan.days)), camp: plan.isRest)
-                                .overlay(LinearGradient(colors: [.black.opacity(0.65), .clear],
-                                                        startPoint: .leading, endPoint: .trailing))
-                                .clipShape(PixelKey())
+            Group {
+                if theme.id == .imprint {
+                    WristPlan(plan: plan, start: start, choosing: $choosing, running: $running)
+                } else {
+                    WatchColumn {
+                        VStack(spacing: W.gap) {
+                            ZStack {
+                                TrailScene(progress: Double((plan.index ?? 0) + 1) / Double(max(1, plan.days)), camp: plan.isRest)
+                                    .overlay(LinearGradient(colors: [.black.opacity(0.65), .clear],
+                                                            startPoint: .leading, endPoint: .trailing))
+                                    .clipShape(PixelKey())
+                                VStack(alignment: .leading, spacing: 0) {
+                                    Text(plan.swapNote ?? plan.index.map { "Day \($0 + 1) of \(plan.days)" } ?? "Today").glance(W.note)
+                                        .foregroundStyle(theme.action)
+                                    Text(plan.title ?? "Strength").fitLine(theme.heading(36))
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                                    .shadow(color: .black, radius: 2, y: 1).padding(.horizontal, W.gap)
+                            }.frame(height: 86)
+                            Button { start(nil) } label: {
+                                ActionLine(title: plan.isRest ? "Mark rest day" : "Start workout",
+                                           symbol: plan.isRest ? "checkmark" : "play.fill")
+                            }.buttonStyle(.plain).handGestureShortcut(.primaryAction)
                         }
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(plan.swapNote ?? plan.index.map { "Day \($0 + 1) of \(plan.days)" } ?? "Today").glance(W.note)
-                                .foregroundStyle(theme.action)
-                            Text(plan.title ?? "Strength").fitLine(theme.heading(36))
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                            .shadow(color: .black, radius: 2, y: 1).padding(.horizontal, W.gap)
-                    }.frame(height: 86)
-                    Button(action: start) {
-                        ActionLine(title: plan.isRest ? "Mark rest day" : "Start workout",
-                                   symbol: plan.isRest ? "checkmark" : "play.fill")
-                    }.buttonStyle(.plain).handGestureShortcut(.primaryAction)
-                }
-                VStack(alignment: .leading, spacing: W.tight) {
-                    if let first = plan.exercises.first {
-                        Text(plan.exercises.count == 1 ? first : "\(first) +\(plan.exercises.count - 1)")
-                            .glance().accessibilityLabel(plan.exercises.joined(separator: ", "))
-                    } else if plan.isRest {
-                        Text("Rest day").font(W.reading)
-                    } else {
-                        Text("Pick lifts as you go").glance(W.reading)
+                        VStack(alignment: .leading, spacing: W.tight) {
+                            if let first = plan.exercises.first {
+                                Text(plan.exercises.count == 1 ? first : "\(first) +\(plan.exercises.count - 1)")
+                                    .glance().accessibilityLabel(plan.exercises.joined(separator: ", "))
+                            } else if plan.isRest {
+                                Text("Rest day").font(W.reading)
+                            } else {
+                                Text("Pick lifts as you go").glance(W.reading)
+                            }
+                            if let sets = plan.previousSets {
+                                Text("\(sets) sets last time").glance(W.note).foregroundStyle(W.detail)
+                            }
+                        }
+                        HStack(alignment: .bottom, spacing: W.space) {
+                            VStack(alignment: .leading, spacing: W.tight) {
+                                Text("This week").fitLine(W.note).foregroundStyle(W.detail)
+                                ScaleTrack(mode: .week, values: plan.week).frame(height: W.trace)
+                            }.accessibilityElement(children: .ignore)
+                                .accessibilityLabel("\(plan.week.filter { $0 }.count) days trained this week")
+                            VStack(alignment: .leading, spacing: W.flush) {
+                                Text("Steps").glance(W.note).foregroundStyle(W.detail)
+                                Text(plan.steps?.formatted() ?? "–").fitLine(W.title).monospacedDigit()
+                            }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
+                        }.padding(.vertical, type.isAccessibilitySize ? W.flush : W.gap)
+                        if !plan.exercises.isEmpty {
+                            Text("Planned exercises").font(W.title).foregroundStyle(theme.action).padding(.top, W.badge)
+                            ForEach(plan.exercises.indices, id: \.self) { i in
+                                Text(plan.exercises[i]).font(W.reading).padding(.vertical, W.gap)
+                            }
+                        }
                     }
-                    if let sets = plan.previousSets {
-                        Text("\(sets) sets last time").glance(W.note).foregroundStyle(W.detail)
+                    .toolbar {
+                        if plan.days > 0 {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button("Days") { choosing = true }.tint(W.surface).accessibilityLabel("Change day")
+                            }
+                        }
+                        ToolbarItem(placement: plan.days > 0 ? .topBarTrailing : .topBarLeading) {
+                            Button("Cardio") { running = true }.tint(W.surface)
+                        }
                     }
-                }
-                HStack(alignment: .bottom, spacing: W.space) {
-                    VStack(alignment: .leading, spacing: W.tight) {
-                        Text("This week").fitLine(W.note).foregroundStyle(W.detail)
-                        ScaleTrack(mode: .week, values: plan.week).frame(height: W.trace)
-                    }.accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(plan.week.filter { $0 }.count) days trained this week")
-                    VStack(alignment: .leading, spacing: W.flush) {
-                        Text("Steps").glance(W.note).foregroundStyle(W.detail)
-                        Text(plan.steps?.formatted() ?? "–").fitLine(W.title).monospacedDigit()
-                    }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
-                }.padding(.vertical, type.isAccessibilitySize ? W.flush : W.gap)
-                if !plan.exercises.isEmpty {
-                    Text("Planned exercises").font(W.title).foregroundStyle(theme.action).padding(.top, W.badge)
-                    ForEach(plan.exercises.indices, id: \.self) { i in
-                        Text(plan.exercises[i]).font(W.reading).padding(.vertical, W.gap)
-                    }
-                }
-            }
-            .toolbar {
-                if plan.days > 0 {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Days") { choosing = true }.tint(W.surface).accessibilityLabel("Change day")
-                    }
-                }
-                ToolbarItem(placement: plan.days > 0 ? .topBarTrailing : .topBarLeading) {
-                    Button("Cardio") { running = true }.tint(W.surface)
                 }
             }
             .navigationDestination(isPresented: $choosing, destination: days)

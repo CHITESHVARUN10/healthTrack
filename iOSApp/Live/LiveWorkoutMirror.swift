@@ -18,6 +18,7 @@ final class LiveWorkoutMirror: NSObject {
     var isLive: Bool { snapshot != nil && snapshot?.phase != .finished }
 
     private var mirrored: HKWorkoutSession?
+    private var requestedLift: (id: String, requestedAt: Date)?
     /// Whether a workout has been saved as finished (set by the app; looks in the synced database).
     @ObservationIgnored var isFinished: (UUID) -> Bool = { _ in false }
     private let health = HealthService.shared
@@ -34,6 +35,14 @@ final class LiveWorkoutMirror: NSObject {
     func receive(_ message: LiveMessage) {
         switch message {
         case .snapshot(let snap):
+            if let request = requestedLift {
+                requestedLift = nil
+                if snap.phase == .choosingExercise, snap.plannedExerciseIDs.contains(request.id),
+                   snap.startedAt >= request.requestedAt.addingTimeInterval(-2),
+                   Date.now.timeIntervalSince(request.requestedAt) < 60 {
+                    send(.selectExercise(id: request.id))
+                }
+            }
             snapshot = snap
             lastUpdate = .now
             activities.apply(snap, profile: AthleteProfile.load())
@@ -96,14 +105,16 @@ final class LiveWorkoutMirror: NSObject {
     }
 
     /// Opens the watch app and starts today's strength workout there.
-    func startOnWatch(activity: HKWorkoutActivityType = .traditionalStrengthTraining, indoor: Bool? = nil) async {
+    func startOnWatch(activity: HKWorkoutActivityType = .traditionalStrengthTraining, indoor: Bool? = nil, firstLift: String? = nil) async {
         let config = HKWorkoutConfiguration()
         config.activityType = activity
         config.locationType = (indoor ?? (activity == .traditionalStrengthTraining)) ? .indoor : .outdoor
         do {
             try await health.requestAuthorization()
+            requestedLift = firstLift.map { ($0, .now) }
             try await health.store.startWatchApp(toHandle: config)
         } catch {
+            requestedLift = nil
             errorMessage = "Couldn't open WatchTrack on your watch: \(error.localizedDescription)"
         }
     }

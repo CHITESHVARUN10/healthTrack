@@ -6,10 +6,10 @@ The DEBUG launch arguments `-watchSample live -reviewTheme imprint` show a sampl
 
 ## Ultra 2, 49 mm
 
-| Theme | Today | Live set | Rest | Log |
-|---|---|---|---|---|
-| Imprint | [![imprint-home](49mm/imprint-home.png)](49mm/imprint-home.png) | [![imprint-live](49mm/imprint-live.png)](49mm/imprint-live.png) | [![imprint-rest](49mm/imprint-rest.png)](49mm/imprint-rest.png) | [![imprint-log](49mm/imprint-log.png)](49mm/imprint-log.png) |
-| Switchback | [![switchback-home](49mm/switchback-home.png)](49mm/switchback-home.png) | [![switchback-live](49mm/switchback-live.png)](49mm/switchback-live.png) | [![switchback-rest](49mm/switchback-rest.png)](49mm/switchback-rest.png) | [![switchback-log](49mm/switchback-log.png)](49mm/switchback-log.png) |
+| Theme | Today | Live set | Rest | Log | Run |
+|---|---|---|---|---|---|
+| Imprint | [![imprint-home](49mm/imprint-home.png)](49mm/imprint-home.png) | [![imprint-live](49mm/imprint-live.png)](49mm/imprint-live.png) | [![imprint-rest](49mm/imprint-rest.png)](49mm/imprint-rest.png) | [![imprint-log](49mm/imprint-log.png)](49mm/imprint-log.png) | [![imprint-run](49mm/imprint-run.png)](49mm/imprint-run.png) |
+| Switchback | [![switchback-home](49mm/switchback-home.png)](49mm/switchback-home.png) | [![switchback-live](49mm/switchback-live.png)](49mm/switchback-live.png) | [![switchback-rest](49mm/switchback-rest.png)](49mm/switchback-rest.png) | [![switchback-log](49mm/switchback-log.png)](49mm/switchback-log.png) | — |
 
 ### Earlier screen captures
 
@@ -91,10 +91,10 @@ The DEBUG launch arguments `-watchSample live -reviewTheme imprint` show a sampl
 
 ## Series 12, 42 mm
 
-| Theme | Today | Live set | Rest | Log |
-|---|---|---|---|---|
-| Imprint | [![imprint-home](42mm/imprint-home.png)](42mm/imprint-home.png) | [![imprint-live](42mm/imprint-live.png)](42mm/imprint-live.png) | [![imprint-rest](42mm/imprint-rest.png)](42mm/imprint-rest.png) | [![imprint-log](42mm/imprint-log.png)](42mm/imprint-log.png) |
-| Switchback | [![switchback-home](42mm/switchback-home.png)](42mm/switchback-home.png) | [![switchback-live](42mm/switchback-live.png)](42mm/switchback-live.png) | [![switchback-rest](42mm/switchback-rest.png)](42mm/switchback-rest.png) | [![switchback-log](42mm/switchback-log.png)](42mm/switchback-log.png) |
+| Theme | Today | Live set | Rest | Log | Run |
+|---|---|---|---|---|---|
+| Imprint | [![imprint-home](42mm/imprint-home.png)](42mm/imprint-home.png) | [![imprint-live](42mm/imprint-live.png)](42mm/imprint-live.png) | [![imprint-rest](42mm/imprint-rest.png)](42mm/imprint-rest.png) | [![imprint-log](42mm/imprint-log.png)](42mm/imprint-log.png) | [![imprint-run](42mm/imprint-run.png)](42mm/imprint-run.png) |
+| Switchback | [![switchback-home](42mm/switchback-home.png)](42mm/switchback-home.png) | [![switchback-live](42mm/switchback-live.png)](42mm/switchback-live.png) | [![switchback-rest](42mm/switchback-rest.png)](42mm/switchback-rest.png) | [![switchback-log](42mm/switchback-log.png)](42mm/switchback-log.png) | — |
 
 ### Earlier screen captures
 

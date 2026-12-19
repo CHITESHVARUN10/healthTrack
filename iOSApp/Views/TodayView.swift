@@ -12,6 +12,7 @@ struct TodayView: View {
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
     @Binding var setup: Bool
     @State private var selected: UUID?
+    @State private var choice: String?
     @State private var starting = false
     @State private var showCardio = false
     @State private var summary: WorkoutSession?
@@ -29,71 +30,109 @@ struct TodayView: View {
             if live.isLive, let snapshot = live.snapshot {
                 MirroredWorkout(snapshot: snapshot)
             } else if let open {
-                ManualWorkout(session: open) { summary = $0 }
+                ManualWorkout(session: open, initialID: theme.id == .imprint ? choice : nil) { summary = $0 }
             } else if let record = cardioSummary {
                 CardioDetail(record: record).toolbar { Button("Done") { cardioSummary = nil } }
             } else if cardio.startedAt != nil {
                 PhoneCardioView(summary: $cardioSummary)
             } else {
                 LogPage {
-                    if let day, let split {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Menu {
-                                ForEach(Array(split.rotationDays().enumerated()), id: \.element.id) { place, item in
-                                    Button("Day \(place + 1)  \(item.title)") { selected = item.id }
-                                }
-                            } label: {
-                                DayHeading(title: day.title, index: split.position(of: day) ?? 0, count: split.days.count)
-                            }.buttonStyle(.plain).accessibilityHint("Choose another day")
-                            TrainingWeek(sessions: sessions, split: split, today: suggested ?? day, selected: $selected)
-                            RotationStrip(split: split)
+                    if theme.id == .imprint, let day, let split, !day.isRest, !day.exerciseIDs.isEmpty {
+                        let lifts = day.exerciseIDs.compactMap { id -> ImprintPlan.Lift? in
+                            guard let exercise = model.queries.exercise(id: id) else { return nil }
+                            let sets = sessions.lazy.filter(\.isFinished).flatMap(\.entries)
+                                .first { $0.exerciseID == id && !$0.sets.isEmpty }?.orderedSets ?? []
+                            return ImprintPlan.Lift(exercise: exercise, sets: sets)
                         }
-                    } else {
-                        if theme.id == .switchback {
-                            TrailScene(progress: 0).frame(height: 190).clipShape(PixelKey())
-                        } else if theme.id == .imprint {
-                            ImprintBloom(count: 8).frame(height: 190)
-                        }
-                        Text(split == nil ? "Free session" : "Split complete")
-                            .font(.largeTitle.weight(.heavy).width(.condensed))
-                        Button(split == nil ? "Set up split" : "Edit split") { setup = true }
-                    }
-                    VStack(spacing: 10) {
-                        if day?.isRest == true {
-                            Button("Mark rest day") {
-                                model.finishPhoneSession(model.startPhoneSession(day))
-                                selected = nil
-                            }.buttonStyle(LiftButton())
-                        } else {
-                            if day?.id == suggested?.id {
-                                Button(starting ? "Opening watch…" : "Start on watch", systemImage: "applewatch") {
+                        let first = lifts.first { $0.id == choice }?.exercise ?? lifts.first?.exercise
+                        ImprintPlan(day: day, lifts: lifts, unit: model.profile.unit, choice: $choice)
+                        AdaptiveRow {
+                            if day.id == suggested?.id {
+                                Button(starting ? "Opening watch…" : "Start on Watch", systemImage: "applewatch") {
                                     starting = true
-                                    Task { await live.startOnWatch(); starting = false }
+                                    Task { await live.startOnWatch(firstLift: first?.id); starting = false }
                                 }.buttonStyle(LiftButton()).disabled(starting)
                             } else {
-                                Text("To start this day on your watch, use Choose day there.")
-                                    .font(.footnote).foregroundStyle(.logSecondary)
+                                Text("Choose this day on your watch to start it there.").printHint()
                             }
-                            AdaptiveRow {
-                                Button("Log on iPhone", systemImage: "iphone") {
-                                    _ = model.startPhoneSession(day)
+                            Button { showCardio = true } label: {
+                                Image(systemName: "figure.run").font(.title2).frame(width: 58, height: 58)
+                                    .background(Color.printTile, in: Circle())
+                            }.accessibilityLabel("Cardio")
+                        }
+                        Button("Log on iPhone", systemImage: "iphone") {
+                            _ = model.startPhoneSession(day)
+                            selected = nil
+                        }.buttonStyle(LiftButton(secondary: true))
+                        if let first {
+                            NavigationLink { ExerciseDetail(exercise: first) } label: {
+                                ImprintEntry(title: first.name, value: "Progress")
+                            }.buttonStyle(.plain)
+                        }
+                        RotationStrip(split: split)
+                        TrainingWeek(sessions: sessions, split: split, today: suggested ?? day, selected: $selected)
+                        CheckInPrompt()
+                    } else {
+                        if let day, let split {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Menu {
+                                    ForEach(Array(split.rotationDays().enumerated()), id: \.element.id) { place, item in
+                                        Button("Day \(place + 1)  \(item.title)") { selected = item.id }
+                                    }
+                                } label: {
+                                    DayHeading(title: day.title, index: split.position(of: day) ?? 0, count: split.days.count)
+                                }.buttonStyle(.plain).accessibilityHint("Choose another day")
+                                TrainingWeek(sessions: sessions, split: split, today: suggested ?? day, selected: $selected)
+                                RotationStrip(split: split)
+                            }
+                        } else {
+                            if theme.id == .switchback {
+                                TrailScene(progress: 0).frame(height: 190).clipShape(PixelKey())
+                            } else if theme.id == .imprint {
+                                ImprintBloom(count: 8).frame(height: 190)
+                            }
+                            Text(split == nil ? "Free session" : "Split complete")
+                                .font(.largeTitle.weight(.heavy).width(.condensed))
+                            Button(split == nil ? "Set up split" : "Edit split") { setup = true }
+                        }
+                        VStack(spacing: 10) {
+                            if day?.isRest == true {
+                                Button("Mark rest day") {
+                                    model.finishPhoneSession(model.startPhoneSession(day))
                                     selected = nil
-                                }.buttonStyle(LiftButton(secondary: true))
-                                cardioButton
+                                }.buttonStyle(LiftButton())
+                            } else {
+                                if day?.id == suggested?.id {
+                                    Button(starting ? "Opening watch…" : "Start on watch", systemImage: "applewatch") {
+                                        starting = true
+                                        Task { await live.startOnWatch(); starting = false }
+                                    }.buttonStyle(LiftButton()).disabled(starting)
+                                } else {
+                                    Text("To start this day on your watch, use Choose day there.")
+                                        .font(.footnote).foregroundStyle(.logSecondary)
+                                }
+                                AdaptiveRow {
+                                    Button("Log on iPhone", systemImage: "iphone") {
+                                        _ = model.startPhoneSession(day)
+                                        selected = nil
+                                    }.buttonStyle(LiftButton(secondary: true))
+                                    cardioButton
+                                }
                             }
                         }
-                    }
-                    if day?.isRest == true { cardioButton }
-                    if let day, !day.isRest,
-                       let id = day.exerciseIDs.first, let exercise = model.queries.exercise(id: id) {
-                        TrainingHighlight(exercise: exercise, sessions: sessions)
-                    }
-                    CheckInPrompt()
-                    if let day, !day.isRest, !day.exerciseIDs.isEmpty {
-                        plan(day)
+                        if day?.isRest == true { cardioButton }
+                        if let day, !day.isRest,
+                           let id = day.exerciseIDs.first, let exercise = model.queries.exercise(id: id) {
+                            TrainingHighlight(exercise: exercise, sessions: sessions)
+                        }
+                        CheckInPrompt()
+                        if let day, !day.isRest, !day.exerciseIDs.isEmpty {
+                            plan(day)
+                        }
                     }
                 }
-                .navigationTitle(Date.now.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)))
+                .onChange(of: selected) { choice = nil }
+                .navigationTitle(theme.id == .imprint ? "" : Date.now.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)))
                 .navigationBarTitleDisplayMode(.inline)
                 .sheet(isPresented: $showCardio) {
                     NavigationStack { CardioStart() }
@@ -103,9 +142,17 @@ struct TodayView: View {
                 .onAppear { if Review.isOneOf("activities") { showCardio = true } }
                 #endif
                 .toolbar {
+                    if theme.id == .imprint {
+                        ToolbarItem(placement: .topBarLeading) {
+                            HStack(spacing: 6) {
+                                ImprintBloom(count: 8).frame(width: 32, height: 32)
+                                Text("WatchTrack").font(.imprint(22, .heavy)).tracking(-1.15)
+                            }.foregroundStyle(Color.printText).fixedSize()
+                        }.sharedBackgroundVisibility(.hidden)
+                    }
                     if let split {
                         ToolbarItem(placement: .topBarTrailing) {
-                            Menu("Choose day", systemImage: "calendar") {
+                            Menu("Choose day", systemImage: theme.id == .imprint ? "chevron.down" : "calendar") {
                                 ForEach(Array(split.rotationDays().enumerated()), id: \.element.id) { place, day in
                                     Button("Day \(place + 1)  \(day.title)") { selected = day.id }
                                 }
@@ -160,6 +207,7 @@ struct TodayView: View {
 }
 
 struct WorkoutChoices: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(PhoneAppModel.self) private var model
     let ids: [String]
     let completed: [String]
@@ -169,16 +217,22 @@ struct WorkoutChoices: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            PageHeading("Choose exercise")
+            if theme.id == .imprint { ImprintTitle("Choose exercise") }
+            else { PageHeading("Choose exercise") }
             ForEach(ids, id: \.self) { id in
                 if let exercise = model.queries.exercise(id: id) {
                     Button { choose(exercise) } label: {
-                        HStack {
-                            Text(exercise.name).font(.headline)
-                            Spacer()
-                            Image(systemName: completed.contains(id) ? "checkmark.circle.fill" : "plus.circle")
-                                .accessibilityLabel(completed.contains(id) ? "Completed" : "Select")
-                        }.frame(minHeight: 46).contentShape(Rectangle())
+                        if theme.id == .imprint {
+                            ImprintEntry(title: exercise.name, value: completed.contains(id) ? "Completed" : "", petals: 8)
+                            ImprintRule()
+                        } else {
+                            HStack {
+                                Text(exercise.name).font(.headline)
+                                Spacer()
+                                Image(systemName: completed.contains(id) ? "checkmark.circle.fill" : "plus.circle")
+                                    .accessibilityLabel(completed.contains(id) ? "Completed" : "Select")
+                            }.frame(minHeight: 46).contentShape(Rectangle())
+                        }
                     }
                 }
             }
@@ -191,11 +245,13 @@ struct WorkoutChoices: View {
 struct ManualWorkout: View {
     @Environment(PhoneAppModel.self) private var model
     let session: WorkoutSession
+    var initialID: String?
     let completed: (WorkoutSession) -> Void
     @State private var exercise: ExerciseDefinition?
     @State private var rest: Date?
     @State private var confirm = false
     @State private var timerStart: Date?
+    @State private var appliedInitialLift = false
 
     private var planned: [String] {
         guard let split = model.queries.activeSplit(), split.id == session.splitID else { return [] }
@@ -240,6 +296,12 @@ struct ManualWorkout: View {
             }
             Button(session.entries.isEmpty ? "Discard workout" : "End workout", role: .destructive) { confirm = true }
                 .buttonStyle(.bordered).controlSize(.large)
+        }
+        .onAppear {
+            if !appliedInitialLift, let initialID, planned.contains(initialID) {
+                appliedInitialLift = true
+                exercise = model.queries.exercise(id: initialID)
+            }
         }
         .navigationTitle("Log on iPhone").navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(session.entries.isEmpty ? "Discard this workout?" : "End workout?", isPresented: $confirm, titleVisibility: .visible) {

@@ -51,10 +51,11 @@ enum WatchSample: String, CaseIterable, View {
                                  index: self == .free ? nil : self == .restDay ? 3 : 2,
                                  days: self == .free ? 0 : 7, isRest: self == .restDay,
                                  exercises: self == .free || self == .restDay ? [] : ["Bench press", "Cable fly", "Tricep pushdown"],
+                                 previous: [.init(reps: 8, times: [2,2.2,2.1,2.4,2.4,2.5,2.7,2.9], detail: "3 sets · 82.5 kg")],
                                  previousSets: self == .free || self == .restDay ? nil : 10,
                                  steps: 8142, week: [true, true, false, true, false, false, false],
                                  swapNote: self == .swap ? "Swapped on iPhone, not Arms" : nil)
-            Dashboard(plan: plan, start: {}) { daysView } cardio: { CardioBrowser { _ in } }
+            Dashboard(plan: plan, start: { _ in }) { daysView } cardio: { CardioBrowser { _ in } }
         case .days: NavigationStack { daysView }
         case .modes, .treadmillModes:
             NavigationStack {
@@ -68,7 +69,7 @@ enum WatchSample: String, CaseIterable, View {
                             muscles: self == .muscles)
         case .log, .logLarge, .reps, .record, .discard:
             LogFace(number: 3, unit: .kg, bests: .init(heaviestKg: self == .record ? 80 : 85),
-                    weight: 82.5, reps: 8, effort: self == .log ? 7 : nil, adjustingReps: self == .reps,
+                    exercise: "Bench press", weight: 82.5, reps: 8, effort: self == .log ? 7 : nil, adjustingReps: self == .reps,
                     save: { _, _, _ in }, discard: {}, confirm: self == .discard)
         case .effort:
             EffortFace(value: 7) { _ in }

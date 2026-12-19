@@ -6,7 +6,7 @@ extension EnvironmentValues {
 }
 
 extension Color {
-    init(rgb: UInt32) {
+    nonisolated init(rgb: UInt32) {
         self.init(red: Double(rgb >> 16) / 255, green: Double(rgb >> 8 & 255) / 255, blue: Double(rgb & 255) / 255)
     }
 }
@@ -151,5 +151,25 @@ struct ThemeKey: View {
         case .imprint:
             Capsule().fill(secondary ? theme.panel : wrist ? TrainingTheme.lilac : TrainingTheme.iris)
         }
+    }
+}
+
+extension Font {
+    static func imprint(_ size: CGFloat, _ weight: Weight = .semibold) -> Font {
+        let face = switch weight {
+        case .heavy, .black: "ExtraBold"
+        case .bold: "Bold"
+        case .medium, .regular: "Medium"
+        default: "SemiBold"
+        }
+        return .custom("ManropeExtraLight-\(face)", size: size, relativeTo: .body)
+    }
+}
+
+extension Color {
+    /// Convert the reference's HSL inks to SwiftUI's HSV coordinates.
+    static func imprintInk(_ degrees: Double, saturation: Double, lightness: Double) -> Color {
+        let v = lightness + saturation * min(lightness, 1 - lightness)
+        return Color(hue: degrees / 360, saturation: 2 * (1 - lightness / v), brightness: v)
     }
 }

@@ -3,25 +3,43 @@ import SwiftUI
 import WatchTrackKit
 
 struct CardioStart: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(PhoneCardioTracker.self) private var cardio
     @Environment(LiveWorkoutMirror.self) private var live
     @State private var mode: CardioMode?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        List {
-            ForEach([false, true], id: \.self) { indoor in
-                Section(indoor ? "Treadmill on watch" : "Outdoors") {
-                    ForEach(CardioMode.allCases.filter { $0.isIndoor == indoor }) { activity in
-                        Button { mode = activity } label: {
-                            Label(activity.displayName, systemImage: activity.symbol)
-                                .font(.headline).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        Group {
+            if theme.id == .imprint {
+                LogPage {
+                    ImprintTitle("Cardio")
+                    PaceWaves(pace: 305).frame(height: 130).padding(.horizontal, -24)
+                    VStack(spacing: 0) {
+                        ForEach(CardioMode.allCases) { activity in
+                            Button { mode = activity } label: {
+                                ImprintEntry(title: activity.displayName, value: activity.isIndoor ? "Watch" : "", icon: activity.symbol)
+                            }.buttonStyle(.plain)
+                            ImprintRule()
+                        }
+                    }
+                }
+            } else {
+                List {
+                    ForEach([false, true], id: \.self) { indoor in
+                        Section(indoor ? "Treadmill on watch" : "Outdoors") {
+                            ForEach(CardioMode.allCases.filter { $0.isIndoor == indoor }) { activity in
+                                Button { mode = activity } label: {
+                                    Label(activity.displayName, systemImage: activity.symbol)
+                                        .font(.headline).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                }
+                            }
                         }
                     }
                 }
             }
         }
-        .navigationTitle("Cardio").navigationBarTitleDisplayMode(.inline)
+        .printNavigation(theme, title: "Cardio", context: "Choose activity").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         .confirmationDialog(mode?.displayName ?? "Cardio", isPresented: Binding(get: { mode != nil }, set: {
             if !$0 { mode = nil }
@@ -49,35 +67,59 @@ struct PhoneCardioView: View {
 
     var body: some View {
         LogPage {
-            AdaptiveRow {
-                Text(cardio.paused ? "Paused" : cardio.sprinting ? "Sprinting" : "Recording").font(.headline)
-                Spacer()
-                HeartReading(bpm: cardio.heartRate)
+            if theme.id == .imprint {
+                let pace = cardio.speed > 0.3 ? 1000 / cardio.speed : nil
+                ImprintTitle(cardio.mode.displayName)
+                ImprintNumber(value: WorkoutFormat.number(cardio.distance / 1000), unit: "km", size: 81)
+                Text("Distance").printHint()
+                PaceWaves(pace: pace).frame(height: 200).padding(.horizontal, -24)
+                TimelineView(.periodic(from: .now, by: 1)) { time in
+                    ImprintStats(items: [("Moving time", WorkoutFormat.time(cardio.elapsed(at: time.date))),
+                                         ("Pace / km", pace.map(WorkoutFormat.time) ?? "–"),
+                                         ("Heart rate", cardio.heartRate.map { "\(Int($0)) bpm" } ?? "–")])
+                }
+                if !cardio.status.isEmpty { Text(cardio.status).printHint() }
+                AdaptiveRow {
+                    Button("End workout") {
+                        if !cardio.paused { cardio.toggle() }
+                        finishing = true
+                    }.buttonStyle(LiftButton(secondary: true))
+                    Button(cardio.paused ? "Resume" : "Pause", systemImage: cardio.paused ? "play.fill" : "pause.fill") {
+                        cardio.toggle()
+                    }.buttonStyle(LiftButton())
+                }
+                if cardio.route.count > 1 { LiveRouteMap(route: cardio.route).frame(height: 240) }
+            } else {
+                AdaptiveRow {
+                    Text(cardio.paused ? "Paused" : cardio.sprinting ? "Sprinting" : "Recording").font(.headline)
+                    Spacer()
+                    HeartReading(bpm: cardio.heartRate)
+                }
+                Text("\(WorkoutFormat.number(cardio.distance / 1000)) km").font(theme.figure(64))
+                    .frame(maxWidth: .infinity, alignment: .center)
+                if cardio.route.count > 1 {
+                    LiveRouteMap(route: cardio.route).frame(height: 240)
+                } else if theme.id == .imprint {
+                    PaceWaves(pace: cardio.speed > 0.3 ? 1000 / cardio.speed : nil)
+                        .frame(height: 164).padding(.horizontal, -22)
+                } else if theme.id == .switchback {
+                    TrailScene(progress: cardio.distance.truncatingRemainder(dividingBy: 1000) / 1000, camp: cardio.paused)
+                        .frame(height: 225).padding(.horizontal, -22)
+                }
+                TimelineView(.periodic(from: .now, by: 1)) { time in
+                    LabeledContent("Moving time", value: WorkoutFormat.time(cardio.elapsed(at: time.date)))
+                }
+                LabeledContent("Pace", value: cardio.speed > 0.3 ? "\(WorkoutFormat.time(1000 / cardio.speed)) /km" : "–")
+                if !cardio.status.isEmpty { Text(cardio.status).foregroundStyle(.logSecondary) }
+                Button(cardio.paused ? "Resume" : "Pause") { cardio.toggle() }.buttonStyle(LiftButton())
+                Button("End workout") {
+                    if !cardio.paused { cardio.toggle() }
+                    finishing = true
+                }.buttonStyle(LiftButton(secondary: true))
             }
-            Text("\(WorkoutFormat.number(cardio.distance / 1000)) km").font(theme.figure(64))
-                .frame(maxWidth: .infinity, alignment: .center)
-            if cardio.route.count > 1 {
-                LiveRouteMap(route: cardio.route).frame(height: 240)
-            } else if theme.id == .imprint {
-                PaceWaves(pace: cardio.speed > 0.3 ? 1000 / cardio.speed : nil)
-                    .frame(height: 164).padding(.horizontal, -22)
-            } else if theme.id == .switchback {
-                TrailScene(progress: cardio.distance.truncatingRemainder(dividingBy: 1000) / 1000, camp: cardio.paused)
-                    .frame(height: 225).padding(.horizontal, -22)
-            }
-            TimelineView(.periodic(from: .now, by: 1)) { time in
-                LabeledContent("Moving time", value: WorkoutFormat.time(cardio.elapsed(at: time.date)))
-            }
-            LabeledContent("Pace", value: cardio.speed > 0.3 ? "\(WorkoutFormat.time(1000 / cardio.speed)) /km" : "–")
-            if !cardio.status.isEmpty { Text(cardio.status).foregroundStyle(.logSecondary) }
-            Button(cardio.paused ? "Resume" : "Pause") { cardio.toggle() }.buttonStyle(LiftButton())
-            Button("End workout") {
-                if !cardio.paused { cardio.toggle() }
-                finishing = true
-            }.buttonStyle(LiftButton(secondary: true))
             SprintRows(intervals: cardio.intervals)
         }
-        .navigationTitle(cardio.mode.displayName)
+        .printNavigation(theme, title: cardio.mode.displayName, context: cardio.paused ? "Paused" : cardio.sprinting ? "Sprinting" : "Recording")
         .sheet(isPresented: $finishing) {
             FinishCardio(meters: cardio.distance) { summary = $0 }
         }

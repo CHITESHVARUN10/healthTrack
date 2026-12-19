@@ -8,8 +8,28 @@ struct MirroredWorkout: View {
     let snapshot: LiveSnapshot
     @State private var confirm = false
     @State private var discard = false
+    @State private var overview = false
+    @State private var showTabs = false
+    @Environment(\.colorScheme) private var mode
 
     var body: some View {
+        Group {
+            if theme.id == .imprint && snapshot.phase != .choosingExercise {
+                imprint
+            } else {
+                standard
+            }
+        }
+        .confirmationDialog("End workout?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("End workout", role: .destructive) {
+                if live.snapshot?.sessionID == snapshot.sessionID, live.snapshot?.phase != .logging {
+                    live.send(.endWorkout)
+                }
+            }
+        } message: { Text("Only saved sets will appear in History.") }
+    }
+
+    private var standard: some View {
         LogPage {
             if snapshot.phase != .lifting {
                 AdaptiveRow {
@@ -46,13 +66,113 @@ struct MirroredWorkout: View {
         }
         .id(snapshot.phase)
         .navigationTitle("On your watch").navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("End workout?", isPresented: $confirm, titleVisibility: .visible) {
-            Button("End workout", role: .destructive) {
-                if live.snapshot?.sessionID == snapshot.sessionID, live.snapshot?.phase != .logging {
-                    live.send(.endWorkout)
+    }
+
+    private var imprint: some View {
+        let rest = snapshot.phase == .resting
+        let logging = snapshot.phase == .logging
+        let exercise = snapshot.exerciseName ?? "Exercise"
+        let saved = snapshot.loggedSets.last
+        let title = rest ? "Set \(snapshot.loggedSets.count) saved" : logging ? "Check your set" : exercise
+        return ScrollView {
+            VStack(spacing: 18) {
+                VStack(spacing: 7) {
+                    Text(title).font(.imprint(title.count > 13 ? 34 : 46, .heavy)).tracking(-1.9)
+                        .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.65)
+                    if rest, let saved {
+                        Text("\(saved.reps) reps  ×  \(WorkoutFormat.number(saved.weight)) \(snapshot.unit.rawValue)")
+                    } else if logging, let pending = snapshot.pending {
+                        Text(exercise + "  ·  " + WorkoutFormat.time(pending.durationSeconds)).printHint()
+                    } else {
+                        HStack(spacing: 11) {
+                            Text("Set \(snapshot.setNumber)")
+                            if let times = snapshot.repDurations, !times.isEmpty, snapshot.phase == .lifting {
+                                Text("·")
+                                Label(WorkoutFormat.time(times.reduce(0, +)), systemImage: "timer")
+                                    .accessibilityLabel("Total rep time \(WorkoutFormat.time(times.reduce(0, +)))")
+                            }
+                        }.foregroundStyle(Color.printMuted)
+                    }
+                }.font(.imprint(17, .medium)).padding(.top, 14)
+                if rest, let end = snapshot.restEndsAt {
+                    RecoveryScene(end: end, reps: saved?.reps ?? 0, fullPage: true)
+                    VStack(spacing: 3) {
+                        Text("Up next").font(.imprint(16, .medium)).opacity(0.86)
+                        Text("\(exercise) · Set \(snapshot.setNumber)").font(.imprint(22, .bold))
+                    }.multilineTextAlignment(.center)
+                    HStack(spacing: 12) {
+                        Button("Skip rest") { live.send(.skipRest) }
+                            .frame(maxWidth: .infinity, minHeight: 60).background(.white.opacity(0.14), in: Capsule())
+                        Button("Next set") { live.send(.startSet) }
+                            .frame(maxWidth: .infinity, minHeight: 60).foregroundStyle(TrainingTheme.iris)
+                            .background(.white, in: Capsule())
+                    }.font(.imprint(18, .bold)).buttonStyle(.plain)
+                    if let kinds = snapshot.lastSetRecords { RecordNotice(kinds: kinds) }
+                } else if snapshot.phase == .ready {
+                    ZStack {
+                        ImprintBloom(count: saved?.reps ?? 8)
+                        if let saved {
+                            VStack(spacing: 0) {
+                                Text(WorkoutFormat.number(saved.weight)).font(.imprint(32, .heavy))
+                                Text(snapshot.unit.rawValue).printHint()
+                            }.frame(maxWidth: 93).lineLimit(1).minimumScaleFactor(0.45)
+                        }
+                    }.aspectRatio(1, contentMode: .fit).frame(maxWidth: 320)
+                    Text(counts ? "Lift when ready" : "Use the timer").font(.imprint(22, .bold))
+                    Text(counts ? "The first rep starts your set automatically." : "Start and end this set by hand.").printHint()
+                    Button("Start set", systemImage: "play.fill") { live.send(.startSet) }.buttonStyle(LiftButton())
+                } else {
+                    controls
                 }
+            }.padding(.horizontal, 24).padding(.bottom, 24)
+                .frame(maxWidth: .infinity)
+        }
+        .id(snapshot.phase)
+        .scrollDismissesKeyboard(.interactively)
+        .foregroundStyle(rest ? .white : Color.printText)
+        .background {
+            if rest { Color(rgb: mode == .dark ? 0x27208C : 0x3128C4).ignoresSafeArea() } else { ImprintPaper() }
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarColorScheme(rest ? .dark : nil, for: .navigationBar)
+        .toolbar(showTabs ? .visible : .hidden, for: .tabBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button(showTabs ? "Full screen" : "Show tabs", systemImage: showTabs ? "chevron.up" : "chevron.down") {
+                    showTabs.toggle()
+                }.tint(rest ? .white : Color.printAccent)
             }
-        } message: { Text("Only saved sets will appear in History.") }
+            ToolbarItem(placement: .principal) {
+                Group {
+                    if rest { HeartReading(bpm: snapshot.heartRate).labelStyle(.titleAndIcon) }
+                    else if logging { Text("Set \(snapshot.setNumber)") }
+                    else { Label("Live on Watch", systemImage: "applewatch").labelStyle(.titleAndIcon) }
+                }.font(.imprint(15, .bold)).foregroundStyle(rest ? .white : Color.printAccent)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu("Workout options", systemImage: "ellipsis") {
+                    Button("Set history") { overview = true }
+                    if rest || snapshot.phase == .ready {
+                        Button("Finish exercise") { live.send(.finishExercise) }
+                    }
+                    if !logging { Button("End workout", role: .destructive) { confirm = true } }
+                }.tint(rest ? .white : Color.printAccent)
+            }
+        }
+        .sheet(isPresented: $overview) {
+            NavigationStack {
+                LogPage {
+                    ImprintTitle(exercise)
+                    if snapshot.loggedSets.isEmpty { Text("No saved sets yet").printHint() }
+                    ForEach(snapshot.loggedSets.indices.reversed(), id: \.self) { i in
+                        let set = snapshot.loggedSets[i]
+                        ImprintEntry(title: "Set \(i + 1)", value: "\(WorkoutFormat.number(set.weight)) \(snapshot.unit.rawValue) × \(set.reps)",
+                                     petals: set.reps, arrow: false)
+                    }
+                }.navigationTitle(snapshot.dayTitle).navigationBarTitleDisplayMode(.inline)
+                    .toolbar { Button("Done") { overview = false } }
+            }.presentationDetents([.medium, .large])
+        }
     }
 
     private var counts: Bool {
@@ -97,7 +217,11 @@ struct MirroredWorkout: View {
                 HeartReading(bpm: snapshot.heartRate)
                 Text("Enter reps after the set.")
             }
-            Button("End set") { live.send(.endSet) }.buttonStyle(LiftButton())
+            if theme.id == .imprint {
+                Button("End set", systemImage: "stop.fill") { live.send(.endSet) }.buttonStyle(LiftButton())
+            } else {
+                Button("End set") { live.send(.endSet) }.buttonStyle(LiftButton())
+            }
         default: EmptyView()
         }
     }
@@ -132,14 +256,15 @@ struct SetEditor: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            AdaptiveRow {
-                Text("Set \(number)").font(.headline)
-                Spacer()
-                if let grind { Text("Grind \(Int(grind)) / 100").foregroundStyle(.logSecondary) }
-            }
             if theme.id == .imprint {
-                ImprintBloom(count: max(0, reps ?? 0), durations: durations).frame(height: 122)
-            } else if theme.id == .switchback {
+                RepPrint(count: max(0, reps ?? 0), durations: durations).frame(maxWidth: 235)
+                if let grind { Text("Grind \(Int(grind)) / 100").printHint() }
+            } else {
+                AdaptiveRow {
+                    Text("Set \(number)").font(.headline)
+                    Spacer()
+                    if let grind { Text("Grind \(Int(grind)) / 100").foregroundStyle(.logSecondary) }
+                }
                 TrailScene(progress: Double(reps ?? 0) / Double(target)).frame(height: 128).clipShape(PixelKey())
             }
             field("Weight in \(unit.rawValue)", $weightText, decimal: true) { direction in
@@ -158,8 +283,11 @@ struct SetEditor: View {
                     }
                 }.pickerStyle(.menu).labelsHidden().frame(minHeight: 44)
             }
-            Button("Save set") {
+            Button {
                 if let load, let reps { save(load, reps, felt) }
+            } label: {
+                if theme.id == .imprint { Label("Save set", systemImage: "checkmark") }
+                else { Text("Save set") }
             }.buttonStyle(LiftButton()).disabled(!(0...9999).contains(load ?? -1) || !(1...9999).contains(reps ?? 0))
         }
     }
@@ -178,5 +306,6 @@ struct SetEditor: View {
                 .accessibilityLabel("Increase \(title)")
         }
         .buttonStyle(.bordered)
+        .buttonBorderShape(theme.id == .imprint ? .circle : .automatic)
     }
 }

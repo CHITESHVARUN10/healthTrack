@@ -113,26 +113,28 @@ struct RepFace: View {
         if !dim {
             let count = durations.count
             VStack(spacing: 0) {
-                HStack(spacing: 3) {
-                    Image(systemName: "heart.fill").foregroundStyle(theme.heart)
-                    Text(pulse.bpm.map { WorkoutFormat.number($0, digits: 0) } ?? "–")
-                    Spacer()
-                }.glance(W.note).padding(.leading, 7)
-                    .frame(height: W.status, alignment: .bottomLeading)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(pulse.bpm.map { "\(Int($0)) beats per minute" } ?? "Finding pulse")
-                Text("\(exercise) · Set \(number)").fitLine(theme.id == .switchback ? theme.heading(18) : W.note)
                 if theme.id == .imprint {
-                    GeometryReader { proxy in
-                        let side = min(proxy.size.width, proxy.size.height)
-                        ZStack {
-                            ImprintBloom(count: count, durations: durations)
-                            Text("\(count)").font(theme.figure(side * 0.31))
-                                .lineLimit(1).minimumScaleFactor(0.35).frame(width: side * 0.31)
-                                .accessibilityLabel("\(count) reps")
-                        }
+                    WristPulse(pulse: pulse)
+                    Text(exercise).fitLine(.system(size: 19, weight: .semibold)).tracking(-0.6)
+                        .accessibilityLabel("\(exercise), set \(number)")
+                    if count == 0 {
+                        Spacer()
+                        Text("0").font(.imprint(46, .heavy))
+                        Text("Waiting for a rep").fitLine(W.note)
+                        Spacer()
+                    } else {
+                        WristPrint(count: count, times: durations)
                     }
                 } else {
+                    HStack(spacing: 3) {
+                        Image(systemName: "heart.fill").foregroundStyle(theme.heart)
+                        Text(pulse.bpm.map { WorkoutFormat.number($0, digits: 0) } ?? "–")
+                        Spacer()
+                    }.glance(W.note).padding(.leading, 7)
+                        .frame(height: W.status, alignment: .bottomLeading)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(pulse.bpm.map { "\(Int($0)) beats per minute" } ?? "Finding pulse")
+                    Text("\(exercise) · Set \(number)").fitLine(theme.heading(18))
                     TrailScene(progress: Double(count) / Double(max(1, target)), showSky: true)
                         .overlay(alignment: .top) {
                             HStack(alignment: .firstTextBaseline, spacing: 3) {
@@ -144,7 +146,7 @@ struct RepFace: View {
                         }.padding(.horizontal, -W.section).padding(.vertical, 4)
                 }
                 Button(action: close) {
-                    ActionLine(title: "End set", symbol: "checkmark")
+                    ActionLine(title: "End set", symbol: theme.id == .imprint ? "stop.fill" : "checkmark")
                 }.buttonStyle(.plain)
             }
         } else {
@@ -173,40 +175,60 @@ struct ReadyFace: View {
     let action: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: W.gap) {
-            IndexLine("Set \(number)")
-            if !dim && !lifting {
-                ZStack(alignment: .leading) {
-                    if theme.id == .switchback {
+        if theme.id == .imprint && !dim {
+            VStack(spacing: W.tight) {
+                IndexLine("Set \(number)")
+                Spacer(minLength: 0)
+                Text(exercise).fitLine(.system(size: 18, weight: .semibold))
+                if lifting {
+                    Text(began, style: .timer).font(.imprint(42, .heavy)).multilineTextAlignment(.center)
+                    Text("Manual timing").fitLine(W.note).foregroundStyle(W.detail)
+                } else {
+                    if let previous {
+                        let parts = previous.split(separator: " ", maxSplits: 1)
+                        Text(parts.first ?? "").fitLine(.imprint(44, .heavy)).tracking(-1.8)
+                        if parts.count == 2 {
+                            Text(String(parts[1]).replacingOccurrences(of: " × ", with: " · last time × "))
+                                .fitLine(W.note).foregroundStyle(W.detail)
+                        }
+                    }
+                    Text(tracking ? unilateral ? "Lift with your watch arm" : "Lift to start" : "Count your reps")
+                        .fitLine(W.note).foregroundStyle(W.detail)
+                }
+                Spacer(minLength: 0)
+                Button(action: action) {
+                    ActionLine(title: lifting ? "End set" : "Start set", symbol: lifting ? "stop.fill" : "play.fill")
+                }.buttonStyle(.plain).handGestureShortcut(.primaryAction)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: W.gap) {
+                IndexLine("Set \(number)")
+                if !dim && !lifting {
+                    ZStack(alignment: .leading) {
                         TrailScene(progress: 0)
                             .overlay(LinearGradient(colors: [.black.opacity(0.78), .clear], startPoint: .leading, endPoint: .trailing))
                             .clipShape(PixelKey())
-                    } else {
-                        HStack {
-                            Spacer()
-                            ImprintBloom(count: 0).aspectRatio(1, contentMode: .fit)
-                        }
-                    }
-                    Text(exercise).fitLine(theme.heading(W.minor)).padding(.horizontal, 6)
-                        .shadow(color: .black, radius: 2)
-                }.frame(maxHeight: .infinity)
-            } else {
-                Text(exercise).font(theme.heading(W.minor)).minimumScaleFactor(W.scale).lineLimit(2)
-            }
-            if lifting {
-                Text(began, style: .timer).font(theme.figure(W.heading)).monospacedDigit()
-                    .accessibilityLabel("Set time")
-                Text("Enter reps after this set").glance(W.note)
-            } else {
-                if let previous { Text("Last set  \(previous)").glance(W.note).foregroundStyle(W.detail) }
-                Text(tracking ? unilateral ? "Lift with your watch arm" : "Lift to start" : "Count your reps")
-                    .glance().foregroundStyle(theme.plate)
-            }
-            Spacer(minLength: W.flush)
-            if !dim {
-                Button(action: action) {
-                    ActionLine(title: lifting ? "End set" : "Start set", symbol: lifting ? "checkmark" : "play.fill")
-                }.buttonStyle(.plain).handGestureShortcut(.primaryAction)
+                        Text(exercise).fitLine(theme.heading(W.minor)).padding(.horizontal, 6)
+                            .shadow(color: .black, radius: 2)
+                    }.frame(maxHeight: .infinity)
+                } else {
+                    Text(exercise).font(theme.heading(W.minor)).minimumScaleFactor(W.scale).lineLimit(2)
+                }
+                if lifting {
+                    Text(began, style: .timer).font(theme.figure(W.heading)).monospacedDigit()
+                        .accessibilityLabel("Set time")
+                    Text("Enter reps after this set").glance(W.note)
+                } else {
+                    if let previous { Text("Last set  \(previous)").glance(W.note).foregroundStyle(W.detail) }
+                    Text(tracking ? unilateral ? "Lift with your watch arm" : "Lift to start" : "Count your reps")
+                        .glance().foregroundStyle(theme.plate)
+                }
+                Spacer(minLength: W.flush)
+                if !dim {
+                    Button(action: action) {
+                        ActionLine(title: lifting ? "End set" : "Start set", symbol: lifting ? "checkmark" : "play.fill")
+                    }.buttonStyle(.plain).handGestureShortcut(.primaryAction)
+                }
             }
         }
     }
@@ -224,17 +246,31 @@ struct RestFace: View {
     let skip: () -> Void
 
     var body: some View {
-        if !dim {
+        if !dim && theme.id == .imprint {
+            VStack(spacing: 0) {
+                WristPulse(pulse: pulse)
+                Text("Set \(max(1, next - 1)) saved" + (records > 0 ? " · New best" : ""))
+                    .fitLine(.system(size: 18, weight: .semibold))
+                GeometryReader { proxy in
+                    let side = min(proxy.size.width, proxy.size.height)
+                    ZStack {
+                        RestRipple(fraction: remaining / max(1, total), reps: reps).scaleEffect(1.07)
+                        VStack(spacing: 0) {
+                            Text(WorkoutFormat.time(ceil(remaining))).fitLine(.imprint(side * 0.168, .heavy)).tracking(-1)
+                            Text("rest left").font(.system(size: min(12, side * 0.085)))
+                        }.frame(width: side * 0.5)
+                    }
+                }
+                Button(action: skip) { ActionLine(title: "Next set", symbol: "forward.end.fill") }
+                    .buttonStyle(.plain).handGestureShortcut(.primaryAction).accessibilityLabel("Skip rest")
+            }
+        } else if !dim {
             VStack(spacing: W.tight) {
                 IndexLine(records > 0 ? "New best" : "Rest")
-                ZStack(alignment: theme.id == .imprint ? .center : .top) {
-                    if theme.id == .imprint {
-                        RestRipple(fraction: remaining / max(1, total), reps: reps)
-                    } else {
-                        TrailScene(progress: 0, camp: true, showSky: true).padding(.horizontal, -W.section)
-                    }
+                ZStack(alignment: .top) {
+                    TrailScene(progress: 0, camp: true, showSky: true).padding(.horizontal, -W.section)
                     Text(WorkoutFormat.time(ceil(remaining)))
-                        .fitLine(theme.figure(theme.id == .imprint ? 28 : 39))
+                        .fitLine(theme.figure(39))
                         .foregroundStyle(theme.work)
                         .shadow(color: .black, radius: 2)
                         .accessibilityLabel("\(Int(max(0, ceil(remaining)))) seconds of rest remaining")
@@ -303,7 +339,7 @@ struct WatchLog: View {
     @State private var bests = RecordRules.StrengthBests()
 
     var body: some View {
-        LogFace(number: strength.setNumber, unit: strength.unit, bests: bests,
+        LogFace(number: strength.setNumber, unit: strength.unit, bests: bests, exercise: strength.currentExercise?.name ?? strength.dayTitle,
                 weight: pending.suggestedWeight, reps: pending.detectedReps) { weight, reps, effort in
             guard strength.pending?.setID == pending.setID else { return }
             strength.logPendingSet(weight: weight, reps: reps, feltEffort: effort)

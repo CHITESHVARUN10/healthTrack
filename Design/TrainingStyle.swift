@@ -37,12 +37,12 @@ struct LiftButton: ButtonStyle {
         let muted = secondary || dim
         let ink = theme.ink(mode)
         let primary = theme.id == .imprint ? Color.white : TrainingTheme.midnight
-        let font: Font = theme.id == .switchback ? .custom("Jersey10-Regular", size: 25, relativeTo: .headline) : .headline
+        let font: Font = theme.id == .switchback ? .custom("Jersey10-Regular", size: 25, relativeTo: .headline) : .imprint(18, .bold)
         configuration.label
             .font(font)
             .minimumScaleFactor(0.8)
             .foregroundStyle(muted ? ink : primary)
-            .frame(maxWidth: .infinity, minHeight: 52)
+            .frame(maxWidth: .infinity, minHeight: theme.id == .imprint ? 58 : 52)
             .padding(.vertical, type.isAccessibilitySize ? 8 : 0)
             .padding(.horizontal, 4)
             .background { ThemeKey(secondary: muted) }

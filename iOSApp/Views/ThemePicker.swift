@@ -34,7 +34,9 @@ struct ThemePicker: View {
                 }
             }.padding(.horizontal, 20).padding(.bottom, 28)
         }
-        .background(current.page(mode))
+        .background {
+            if current.id == .imprint { ImprintPaper() } else { current.page(mode) }
+        }
         .foregroundStyle(current.ink(mode))
         .navigationTitle("Theme")
         .navigationBarTitleDisplayMode(.inline)

@@ -30,7 +30,7 @@ struct IndexLine: View {
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        Text(text).glance(W.title)
+        Text(text).glance(theme.id == .imprint ? .system(size: 16, weight: .semibold) : W.title)
             .foregroundStyle(dim ? W.lowPower : theme.action)
             .padding(.leading, W.gap)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -155,18 +155,20 @@ struct IndexRow: View {
 
     var body: some View {
         HStack(spacing: W.space) {
-            Group {
-                if completed { Image(systemName: "checkmark.circle.fill").accessibilityLabel("Completed") }
-                else if let tally {
-                    let n = min(10, tally)
-                    TrainingMarks(values: (0..<n).map { $0 == n - 1 ? 1 : 0.75 })
-                        .frame(height: W.trace)
-                } else if let number {
-                    Text("\(number)").font(theme.heading(W.minor)).accessibilityLabel("Day \(number)")
-                } else if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
-            }.font(W.icon).frame(width: W.minor).foregroundStyle(completed ? theme.plate : theme.action)
+            if theme.id == .switchback || completed || symbol != nil {
+                Group {
+                    if completed { Image(systemName: "checkmark.circle.fill").accessibilityLabel("Completed") }
+                    else if let tally {
+                        let n = min(10, tally)
+                        TrainingMarks(values: (0..<n).map { $0 == n - 1 ? 1 : 0.75 })
+                            .frame(height: W.trace)
+                    } else if let number {
+                        Text("\(number)").font(theme.heading(W.minor)).accessibilityLabel("Day \(number)")
+                    } else if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
+                }.font(W.icon).frame(width: W.minor).foregroundStyle(completed ? theme.plate : theme.action)
+            }
             VStack(alignment: .leading, spacing: W.tight) {
-                Text(title).font(W.reading).foregroundStyle(W.ink)
+                Text(title).font(theme.id == .imprint ? .system(size: 16, weight: .semibold) : W.reading).foregroundStyle(W.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 if let detail {
                     Text(detail).font(W.note).foregroundStyle(W.detail)
@@ -176,11 +178,13 @@ struct IndexRow: View {
             Spacer(minLength: W.flush)
             if selected {
                 Image(systemName: "checkmark").foregroundStyle(theme.plate)
-            } else if tally != nil {
+            } else if tally != nil || theme.id == .imprint {
                 Image(systemName: "chevron.right").font(W.label).foregroundStyle(W.detail)
             }
         }.multilineTextAlignment(.leading).frame(minHeight: W.touch)
-            .padding(.vertical, W.gap)
+            .padding(.vertical, theme.id == .imprint ? 3 : W.gap)
+            .padding(.horizontal, theme.id == .imprint ? 11 : 0)
+            .background(theme.id == .imprint ? Color(rgb: 0x21212E) : .clear, in: RoundedRectangle(cornerRadius: 19))
             .contentShape(Rectangle()).accessibilityElement(children: .combine)
             .accessibilityAddTraits(selected ? .isSelected : [])
     }

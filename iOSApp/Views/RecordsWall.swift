@@ -75,10 +75,21 @@ struct RecordsWall: View {
 
     var body: some View {
         LogPage {
-            Picker("Activity", selection: $showingCardio) {
-                Text("Lifting").tag(false)
-                Text("Cardio").tag(true)
-            }.pickerStyle(.segmented)
+            if theme.id == .imprint {
+                ImprintTitle("Records")
+                ImprintTabs(names: ["Lifting", "Cardio"], selection: Binding(get: { showingCardio ? 1 : 0 },
+                                                                            set: { showingCardio = $0 == 1 }))
+                if let hero = subjects.max(by: { $0.achievedAt < $1.achievedAt }) {
+                    NavigationLink { SubjectRecords(id: hero.subjectID, name: hero.subjectName) } label: {
+                        RecordPrint(row: hero, size: 184)
+                    }.buttonStyle(.plain).accessibilityLabel(hero.subjectName + ", " + hero.label(hero.value, in: model.profile.unit))
+                }
+            } else {
+                Picker("Activity", selection: $showingCardio) {
+                    Text("Lifting").tag(false)
+                    Text("Cardio").tag(true)
+                }.pickerStyle(.segmented)
+            }
             if subjects.isEmpty {
                 ContentUnavailableView {
                     Label(filter.isEmpty ? "Set a baseline" : "No matches", systemImage: "trophy")
@@ -86,26 +97,36 @@ struct RecordsWall: View {
                     Text(filter.isEmpty ? "Your first set or run sets a baseline. Each improvement stays here." : "Try another name.")
                 } actions: { Button("Add record") { manual = true } }
             }
-            LazyVStack(spacing: 22) {
+            LazyVStack(spacing: theme.id == .imprint ? 0 : 22) {
                 ForEach(subjects) { row in
                     NavigationLink {
                         SubjectRecords(id: row.subjectID, name: row.subjectName)
                     } label: {
-                        AdaptiveRow {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(row.subjectName).font(.headline)
-                                Text(row.isManual ? "Added by hand" : row.achievedAt.formatted(date: .abbreviated, time: .omitted))
-                                    .font(.subheadline).foregroundStyle(.logSecondary)
-                            }
-                            Spacer()
-                            Text(row.label(row.value, in: model.profile.unit)).font(theme.figure(30))
-                            Image(systemName: "chevron.right").font(.footnote).accessibilityHidden(true)
-                        }.frame(minHeight: 48).multilineTextAlignment(.leading).contentShape(Rectangle())
+                        if theme.id == .imprint {
+                            ImprintEntry(title: row.subjectName, value: row.label(row.value, in: model.profile.unit),
+                                         note: row.isManual ? "Added by hand" : row.achievedAt.formatted(.dateTime.day().month(.wide)),
+                                         petals: row.reps ?? 8)
+                        } else {
+                            AdaptiveRow {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(row.subjectName).font(.headline)
+                                    Text(row.isManual ? "Added by hand" : row.achievedAt.formatted(date: .abbreviated, time: .omitted))
+                                        .font(.subheadline).foregroundStyle(.logSecondary)
+                                }
+                                Spacer()
+                                Text(row.label(row.value, in: model.profile.unit)).font(theme.figure(30))
+                                Image(systemName: "chevron.right").font(.footnote).accessibilityHidden(true)
+                            }.frame(minHeight: 48).multilineTextAlignment(.leading).contentShape(Rectangle())
+                        }
                     }.buttonStyle(.plain)
+                    if theme.id == .imprint { ImprintRule() }
                 }
             }
+            if theme.id == .imprint {
+                Button("Add record", systemImage: "plus") { manual = true }.buttonStyle(LiftButton())
+            }
         }
-        .navigationTitle("Records")
+        .printNavigation(theme, title: "Records", context: "Personal bests")
         .searchable(text: $filter, prompt: "Find a record")
         .toolbar { Button("Add record", systemImage: "plus") { manual = true } }
         .sheet(isPresented: $manual) { ManualRecord(cardio: showingCardio) { showingCardio = $0; filter = "" } }
@@ -136,6 +157,12 @@ struct SubjectRecords: View {
     var body: some View {
         let grouped = Dictionary(grouping: rows, by: \.kind)
         LogPage {
+            if theme.id == .imprint {
+                ImprintTitle(name)
+                if let hero = grouped[.heaviestWeight]?.first ?? grouped[.fastestPace]?.first ?? rows.first {
+                    RecordPrint(row: hero, size: 240)
+                }
+            }
             if grouped.isEmpty {
                 ContentUnavailableView("No records yet", systemImage: "trophy",
                                        description: Text("Log a workout or add your best by hand."))
@@ -164,7 +191,7 @@ struct SubjectRecords: View {
                 }
             }
         }
-        .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
+        .printNavigation(theme, title: name, context: "Personal bests").navigationBarTitleDisplayMode(.inline)
         .toolbar { Button("Add record", systemImage: "plus") { manual = true } }
         .sheet(isPresented: $manual) { ManualRecord(subjectID: id, subjectName: name) }
         .navigationDestination(item: $detail) { RecordDetail(record: $0) }
@@ -321,5 +348,21 @@ private struct ManualRecord: View {
         SyncEngine.shared.send(item)
         onSaved?(isDistance)
         dismiss()
+    }
+}
+
+private struct RecordPrint: View {
+    @Environment(PhoneAppModel.self) private var model
+    let row: PersonalRecord
+    let size: CGFloat
+    var body: some View {
+        let value = row.label(row.value, in: model.profile.unit).split(separator: " ", maxSplits: 1)
+        ZStack {
+            ImprintBloom(count: row.reps ?? 8)
+            VStack(spacing: 0) {
+                Text(value.first ?? "").font(.imprint(size * 0.116, .heavy)).tracking(-1)
+                if value.count > 1 { Text(value[1]).font(.imprint(14)).foregroundStyle(Color.printMuted) }
+            }.lineLimit(1).minimumScaleFactor(0.45).frame(width: size * 0.33)
+        }.frame(height: size).frame(maxWidth: .infinity)
     }
 }

@@ -28,8 +28,8 @@ struct RepPrint: View {
                             Text(WorkoutFormat.number(times[focus], digits: 2)).font(theme.figure(side * 0.12))
                             Text("seconds").font(.caption.bold())
                         } else {
-                            Text("\(count)").font(theme.figure(side * 0.21))
-                            Text(count == 1 ? "rep" : "reps").font(.caption.bold())
+                            Text("\(count)").font(theme.figure(side * (count > 9 ? 0.24 : 0.29))).tracking(-side * 0.012)
+                            Text(count == 1 ? "rep" : "reps").font(.imprint(side * 0.055, .medium)).foregroundStyle(Color.printMuted)
                         }
                     }
                     .lineLimit(1).minimumScaleFactor(0.4).frame(width: side * 0.32)
@@ -70,22 +70,25 @@ struct SetReadings: View {
 
     var body: some View {
         let times = snapshot.repDurations ?? []
+        let tempo = times.isEmpty ? "–" : WorkoutFormat.number(times.reduce(0, +) / Double(times.count), digits: 1)
         AdaptiveRow {
-            reading("Heart rate", snapshot.heartRate.map { "\(WorkoutFormat.number($0, digits: 0)) bpm" } ?? "–")
-            if !times.isEmpty {
-                reading("Avg. tempo", "\(WorkoutFormat.number(times.reduce(0, +) / Double(times.count), digits: 1)) s/rep")
-            }
-            if let last = snapshot.loggedSets.last {
-                reading("Last load", "\(WorkoutFormat.number(last.weight)) \(snapshot.unit.rawValue)")
-            }
-        }
+            reading("Heart rate", "heart", snapshot.heartRate.map { WorkoutFormat.number($0, digits: 0) } ?? "–", "bpm")
+            reading("Tempo", "metronome", tempo, "s/rep")
+            reading("Last load", "dumbbell", snapshot.loggedSets.last.map { WorkoutFormat.number($0.weight) } ?? "–", snapshot.unit.rawValue)
+        }.padding(.vertical, 10)
     }
 
-    private func reading(_ label: String, _ value: String) -> some View {
-        VStack(spacing: 3) {
-            Text(label).font(.caption.bold()).foregroundStyle(.logSecondary)
-            Text(value).font(theme.figure(21)).lineLimit(1).minimumScaleFactor(0.7)
-        }.frame(maxWidth: .infinity).accessibilityElement(children: .combine)
+    private func reading(_ label: String, _ symbol: String, _ value: String, _ unit: String) -> some View {
+        VStack(spacing: 5) {
+            HStack(spacing: 4) {
+                Image(systemName: symbol).foregroundStyle(Color.printAccent)
+                Text(label).foregroundStyle(Color.printMuted)
+            }.font(.imprint(14))
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(value).font(.imprint(26, .heavy)).tracking(-1)
+                Text(unit).font(.imprint(13)).foregroundStyle(Color.printMuted)
+            }
+        }.lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth: .infinity).accessibilityElement(children: .combine)
     }
 }
 
@@ -136,6 +139,7 @@ struct RecoveryScene: View {
     @Environment(PhoneAppModel.self) private var model
     let end: Date
     let reps: Int
+    var fullPage = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { tick in
@@ -144,14 +148,15 @@ struct RecoveryScene: View {
             ZStack(alignment: bloom ? .center : .top) {
                 if bloom {
                     RestRipple(fraction: left / Double(max(1, model.profile.defaultRestSeconds)), reps: reps)
-                        .padding(8).background(TrainingTheme.iris, in: RoundedRectangle(cornerRadius: 36))
+                        .padding(fullPage ? 0 : 8).background(fullPage ? .clear : TrainingTheme.iris, in: RoundedRectangle(cornerRadius: 36))
                 } else {
                     TrailScene(progress: 0, camp: true).clipShape(PixelKey())
                 }
                 VStack(spacing: 0) {
-                    Text("REST").font(.caption.bold()).tracking(2)
-                    Text(WorkoutFormat.time(ceil(left))).font(theme.figure(bloom ? 46 : 58)).monospacedDigit()
+                    if !fullPage { Text("REST").font(.caption.bold()).tracking(2) }
+                    Text(WorkoutFormat.time(ceil(left))).font(theme.figure(fullPage ? 60 : bloom ? 46 : 58)).monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.5)
+                    if fullPage { Text("rest left").font(.imprint(17, .medium)) }
                 }.foregroundStyle(bloom ? .white : TrainingTheme.cream)
                     .frame(maxWidth: bloom ? 140 : .infinity).padding(.top, bloom ? 0 : 14)
             }

@@ -169,7 +169,7 @@ iOSApp/
 
 ## Themes
 
-Choose **Imprint** or **Switchback** in iPhone **Settings → Theme**. The watch and Live Activity follow the iPhone. New profiles and profiles with a retired theme use Imprint. An existing Switchback selection is preserved.
+Choose **Imprint** or **Switchback** in iPhone Settings. Open **Appearance** in Imprint or **Theme** in Switchback. The watch and Live Activity follow the iPhone. New profiles and profiles with a retired theme use Imprint. An existing Switchback selection is preserved.
 
 | Theme | Idea |
 |---|---|
@@ -178,7 +178,13 @@ Choose **Imprint** or **Switchback** in iPhone **Settings → Theme**. The watch
 
 Imprint shows up to 24 petals at a time. Longer sets keep the full count, and the iPhone can page through the timed reps. Switchback's flag is a visual reference only. Continue lifting past it as usual. On a run or walk, each kilometre starts a fresh climb.
 
-The shared drawing code is in `Design/WorkoutArt.swift`. Tokens live in `Design/TrainingTheme.swift`, and per-theme marks (rep progress, charts, day marks) in `Design/TrainingMarks.swift`. Exercise charts are in `TrendPlot` (`iOSApp/Views/ProgressScreen.swift`). The fonts are open-licence (OFL) and bundled in `Design/Fonts`. Mockups are in `docs/themes/`, and simulator captures of every theme are in `docs/screenshots/themes/`.
+See the [Imprint simulator gallery](docs/screenshots/themes/Imprint.md) for iPhone and both watch sizes.
+
+In Imprint, select a lift on Today to see its previous top set. Tap the center print for progress. During a mirrored workout, the top-left chevron shows or hides the tab bar. On the watch, tap the exercise on Today to change the first lift. Tap a weight or rep count to adjust it with the Digital Crown.
+
+Tap or drag across a trend to inspect a reading. Steps uses the distance Health recorded on the selected day. **Compare sets** appears for two workouts in the last 60 days with the same weight and rep count and complete rep timings for up to 24 reps. Tap a pair of bars to highlight that rep in both prints.
+
+The shared drawing code is in `Design/WorkoutArt.swift`. Tokens live in `Design/TrainingTheme.swift`, and per-theme marks (rep progress, charts, day marks) in `Design/TrainingMarks.swift`. Exercise charts use `TrendPlot` in `iOSApp/Views/ProgressScreen.swift`. The Imprint curves and step bars are drawn in `iOSApp/Views/ImprintCharts.swift`. The fonts are open-licence (OFL) and bundled in `Design/Fonts`. The Medium, SemiBold and Bold files are static instances of the Manrope font embedded in the Imprint prototype. Mockups are in `docs/themes/`, and simulator captures of every theme are in `docs/screenshots/themes/`.
 
 Debug builds accept `-reviewTheme imprint` and `-reviewTheme switchback`.
 

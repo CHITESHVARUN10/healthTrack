@@ -3,6 +3,7 @@ import SwiftUI
 import WatchTrackKit
 
 struct SplitSetup: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var mode
     let existing: TrainingSplit?
@@ -14,22 +15,33 @@ struct SplitSetup: View {
                 SplitEditor(kind: existing.kind, existing: existing, done: { dismiss() }, replace: { choosing = true })
             } else {
                 LogPage {
-                    Text("Choose your split").font(.largeTitle.weight(.heavy).width(.condensed))
-                    Text("Start with a rotation, then pick the exercises you want on your watch.")
+                    if theme.id == .imprint {
+                        ImprintTitle("Choose your split")
+                        ImprintBloom(count: 8).frame(height: 162)
+                        Text("Start with a rotation, then pick the exercises you want on your watch.").printHint()
+                    } else {
+                        Text("Choose your split").font(.largeTitle.weight(.heavy).width(.condensed))
+                        Text("Start with a rotation, then pick the exercises you want on your watch.")
+                    }
                     ForEach(SplitKind.allCases) { kind in
                         let days = SplitTemplates.days(for: kind)
                         NavigationLink {
                             SplitEditor(kind: kind, existing: nil, done: { dismiss() }, replace: nil)
                         } label: {
-                            AdaptiveRow {
-                                DayMark(count: days.count, index: 0).frame(width: 67, height: 36)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(kind.displayName).font(.headline)
-                                    Text(kind == .custom ? "Begin with one empty day" : days.map(\.title).joined(separator: ", "))
-                                        .font(.subheadline).foregroundStyle(.logSecondary)
-                                }
-                                Spacer()
-                            }.frame(minHeight: 56)
+                            if theme.id == .imprint {
+                                ImprintEntry(title: kind.displayName, note: kind == .custom ? "Begin with one empty day" :
+                                             days.map(\.title).joined(separator: ", "), petals: max(6, days.count * 2))
+                            } else {
+                                AdaptiveRow {
+                                    DayMark(count: days.count, index: 0).frame(width: 67, height: 36)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(kind.displayName).font(.headline)
+                                        Text(kind == .custom ? "Begin with one empty day" : days.map(\.title).joined(separator: ", "))
+                                            .font(.subheadline).foregroundStyle(.logSecondary)
+                                    }
+                                    Spacer()
+                                }.frame(minHeight: 56)
+                            }
                         }.buttonStyle(.plain)
                     }
                 }
@@ -133,6 +145,7 @@ private struct SplitEditor: View {
                 if let replace { Button("Choose another split", action: replace) }
             }
         }
+        .imprintForm(theme)
         .environment(\.editMode, $editing)
         .safeAreaInset(edge: .bottom) { UndoNotice(removal: removal) }
         .confirmationDialog("Remove days or exercises from this split?", isPresented: $confirmSave, titleVisibility: .visible) {
@@ -183,6 +196,7 @@ private struct SplitEditor: View {
 }
 
 private struct DayEditor: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(PhoneAppModel.self) private var model
     @Binding var day: SplitDayDraft
     @State private var removal = RecentRemoval()
@@ -219,6 +233,7 @@ private struct DayEditor: View {
             }
         }
         .safeAreaInset(edge: .bottom) { UndoNotice(removal: removal) }
+        .imprintForm(theme)
         .navigationTitle("Edit day")
         .toolbar { EditButton() }
         .sheet(isPresented: $picking) {
@@ -231,6 +246,7 @@ private struct DayEditor: View {
 }
 
 struct ExerciseChooser: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     @Query private var custom: [CustomExercise]
     var excluded: [String] = []
@@ -267,6 +283,7 @@ struct ExerciseChooser: View {
                 if exercises.isEmpty { Text("No matches. Try another muscle or name.") }
             }
             .searchable(text: $search, prompt: "Exercise name")
+            .imprintForm(theme)
             .navigationTitle("Choose exercise")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
@@ -278,6 +295,7 @@ struct ExerciseChooser: View {
 }
 
 private struct CustomExerciseForm: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(PhoneAppModel.self) private var model
     let choose: (ExerciseDefinition) -> Void
     @State private var name = ""
@@ -310,6 +328,7 @@ private struct CustomExerciseForm: View {
                 Text("Choose stationary to enter reps by hand. The watch only counts movement on the arm wearing it.")
             }
         }
+        .imprintForm(theme)
         .navigationTitle("Create exercise").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             Button("Save") {

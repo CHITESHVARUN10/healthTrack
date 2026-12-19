@@ -31,6 +31,9 @@
 	<key>UIAppFonts</key>
 	<array>
 		<string>Manrope.ttf</string>
+		<string>ManropeMedium.ttf</string>
+		<string>ManropeSemiBold.ttf</string>
+		<string>ManropeBold.ttf</string>
 		<string>Jersey10.ttf</string>
 	</array>
 	<key>WKApplication</key>

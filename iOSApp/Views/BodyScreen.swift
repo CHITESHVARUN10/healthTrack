@@ -4,6 +4,7 @@ import UserNotifications
 import WatchTrackKit
 
 struct BodyScreen: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(RecentRemoval.self) private var removal
     @Environment(PhoneAppModel.self) private var model
     @Environment(BodyTracker.self) private var tracker
@@ -17,16 +18,23 @@ struct BodyScreen: View {
     var body: some View {
         NavigationStack {
             LogPage {
-                Picker("Body", selection: $section) {
-                    Text("Weight").tag(0)
-                    Text("Tape").tag(1)
-                    Text("Photos").tag(2)
-                }.pickerStyle(.segmented)
+                if theme.id == .imprint {
+                    ImprintTitle("Body")
+                    ImprintTabs(names: ["Weight", "Tape", "Photos"], selection: $section)
+                } else {
+                    Picker("Body", selection: $section) {
+                        Text("Weight").tag(0)
+                        Text("Tape").tag(1)
+                        Text("Photos").tag(2)
+                    }.pickerStyle(.segmented)
+                }
                 if section == 1 { TapeMeasurements() } else if section == 2 { MediaTimeline(comparing: $comparing) } else { measurements }
             }
-            .navigationTitle("Body")
+            .printNavigation(theme, title: "Body", context: section == 2 ? "Progress photos" : section == 1 ? "Tape measurements" : "Check-ins")
             .toolbar {
-                if section == 0 {
+                if section == 2 && theme.id == .imprint {
+                    Button("Compare photos", systemImage: "square.grid.2x2") { comparing = true }
+                } else if section == 0 {
                     Button("Weigh in", systemImage: "plus") { weighing = true }.labelStyle(.titleAndIcon)
                 }
             }
@@ -76,7 +84,7 @@ struct BodyScreen: View {
         let series = rows.reversed().compactMap { row in
             row.weightKg.map { (date: row.date, kg: $0) }
         }
-        if let suggestion = tracker.healthSuggestion {
+        if theme.id != .imprint, let suggestion = tracker.healthSuggestion {
             Button("Review \(model.weightLabel(suggestion.kg)) from Health", systemImage: "heart") {
                 weighing = true
             }.buttonStyle(LiftButton(secondary: true))
@@ -95,34 +103,62 @@ struct BodyScreen: View {
                           let converted = WeightUnit.kg.convert(value, to: unit)
                           return "\(converted > 0 ? "+" : "")\(WorkoutFormat.number(converted)) \(unit.rawValue) per week across \(series.count) weigh-ins"
                       } ?? "Add another weigh-in to see your weekly rate.")
-            VStack(spacing: 12) {
-                if let height = tracker.latestHeightCm {
-                    LabeledContent("Height", value: "\(WorkoutFormat.number(height)) cm")
+            if theme.id == .imprint {
+                let change = series.count < 2 ? nil : WeightUnit.kg.convert(series[series.count - 1].kg - series[0].kg, to: unit)
+                ImprintStats(items: [
+                    ("Height", tracker.latestHeightCm.map { "\(WorkoutFormat.number($0)) cm" } ?? "–"),
+                    ("BMI", tracker.bmi.map { WorkoutFormat.number($0, digits: 1) } ?? "–"),
+                    ("Change", change.map { "\($0 > 0 ? "+" : "")\(WorkoutFormat.number($0)) \(unit.rawValue)" } ?? "–")
+                ])
+            } else {
+                VStack(spacing: 12) {
+                    if let height = tracker.latestHeightCm {
+                        LabeledContent("Height", value: "\(WorkoutFormat.number(height)) cm")
+                    }
+                    if let bmi = tracker.bmi {
+                        LabeledContent("Body mass index", value: WorkoutFormat.number(bmi, digits: 1))
+                    }
+                    CheckInPrompt(always: true)
                 }
-                if let bmi = tracker.bmi {
-                    LabeledContent("Body mass index", value: WorkoutFormat.number(bmi, digits: 1))
-                }
-                CheckInPrompt(always: true)
+            }
+        }
+        if theme.id == .imprint && rows.isEmpty, let suggestion = tracker.healthSuggestion {
+            Button { weighing = true } label: {
+                ImprintEntry(title: "Review Health weight", value: model.weightLabel(suggestion.kg))
             }
         }
         if !rows.isEmpty {
-            Button { history = true } label: {
-                HStack {
-                    PageHeading("Check-ins")
-                    Spacer()
-                    Text("All \(rows.count)")
-                    Image(systemName: "chevron.right").font(.footnote)
-                }.frame(minHeight: 44)
-            }
-            ForEach(rows.prefix(4)) { row in
-                MeasurementRow(row: row)
-                    .contextMenu { Button("Delete check-in", role: .destructive) { deleting = row } }
+            if theme.id == .imprint {
+                VStack(spacing: 0) {
+                    Button { history = true } label: { ImprintEntry(title: "Check-in history", value: "View all") }
+                    if let suggestion = tracker.healthSuggestion {
+                        ImprintRule()
+                        Button { weighing = true } label: {
+                            ImprintEntry(title: "Review Health weight", value: model.weightLabel(suggestion.kg))
+                        }
+                    }
+                }.buttonStyle(.plain)
+                CheckInPrompt(always: true)
+            } else {
+                Button { history = true } label: {
+                    HStack {
+                        PageHeading("Check-ins")
+                        Spacer()
+                        Text("All \(rows.count)")
+                        Image(systemName: "chevron.right").font(.footnote)
+                    }.frame(minHeight: 44)
+                }
+                ForEach(rows.prefix(4)) { row in
+                    MeasurementRow(row: row)
+                        .contextMenu { Button("Delete check-in", role: .destructive) { deleting = row } }
+                }
             }
         }
     }
 }
 
 private struct MeasurementHistory: View {
+    @Environment(\.trainingTheme) private var theme
     @Query(sort: \BodyMeasurement.date, order: .reverse) private var rows: [BodyMeasurement]
     @Binding var deleting: BodyMeasurement?
     var body: some View {
@@ -140,11 +176,13 @@ private struct MeasurementHistory: View {
                                        description: Text("Return to Body and tap Weigh in to add a measurement."))
             }
         }
+        .imprintForm(theme)
         .navigationTitle("Check-ins")
     }
 }
 
 private struct MeasurementRow: View {
+    @Environment(\.trainingTheme) private var theme
     @Environment(PhoneAppModel.self) private var model
     let row: BodyMeasurement
     private var details: String {
@@ -155,13 +193,19 @@ private struct MeasurementRow: View {
          row.source == "watch" ? "From watch" : nil].compactMap { $0 }.joined(separator: ", ")
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            LabeledContent(row.date.formatted(date: .abbreviated, time: .shortened)) {
-                if let weight = row.weightKg { Text(model.weightLabel(weight)).font(.headline.monospacedDigit()).foregroundStyle(.primary) }
-            }
-            if !details.isEmpty { Text(details).font(.subheadline).foregroundStyle(.logSecondary) }
-            if let note = row.note { Text(note).font(.subheadline) }
-        }.accessibilityElement(children: .combine)
+        if theme.id == .imprint {
+            let note = [details, row.note ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+            ImprintEntry(title: row.date.formatted(date: .abbreviated, time: .shortened),
+                         value: row.weightKg.map(model.weightLabel) ?? "", note: note, petals: 8, arrow: false)
+        } else {
+            VStack(alignment: .leading, spacing: 5) {
+                LabeledContent(row.date.formatted(date: .abbreviated, time: .shortened)) {
+                    if let weight = row.weightKg { Text(model.weightLabel(weight)).font(.headline.monospacedDigit()).foregroundStyle(.primary) }
+                }
+                if !details.isEmpty { Text(details).font(.subheadline).foregroundStyle(.logSecondary) }
+                if let note = row.note { Text(note).font(.subheadline) }
+            }.accessibilityElement(children: .combine)
+        }
     }
 }
 
@@ -285,10 +329,22 @@ struct WeighInSheet: View {
                     Section { HealthWeight(saving: $saving, saved: { finish(weightSaved: true) }) }
                 }
                 Section {
-                    HStack {
-                        TextField("Weight", text: $weight)
-                            .font(theme.figure(48)).keyboardType(.decimalPad).focused($focused)
-                        Text(model.profile.unit.rawValue).font(.title2.bold())
+                    if theme.id == .imprint {
+                        ZStack {
+                            ImprintBloom(count: 8)
+                            VStack(spacing: 0) {
+                                TextField("Weight", text: $weight).keyboardType(.decimalPad).focused($focused)
+                                    .font(.imprint(26, .heavy)).multilineTextAlignment(.center).minimumScaleFactor(0.5)
+                                Text(model.profile.unit.rawValue).printHint()
+                            }.frame(width: 82)
+                        }.frame(height: 246).listRowBackground(Color.clear)
+
+                    } else {
+                        HStack {
+                            TextField("Weight", text: $weight)
+                                .font(theme.figure(48)).keyboardType(.decimalPad).focused($focused)
+                            Text(model.profile.unit.rawValue).font(.title2.bold())
+                        }
                     }
                     if tracker.isHeightDue || heightOnly {
                         field("Height", $height, "cm")
@@ -321,6 +377,7 @@ struct WeighInSheet: View {
                     Text(healthStatus.isEmpty ? "If you allow access, WatchTrack reads your scale and saves new measurements to Health." : healthStatus)
                 }
             }
+            .imprintForm(theme)
             .navigationTitle(heightOnly ? "Add height" : "Weigh in")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

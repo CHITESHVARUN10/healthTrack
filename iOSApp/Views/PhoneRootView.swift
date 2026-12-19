@@ -106,12 +106,14 @@ struct LogPage<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24, content: content)
+            VStack(alignment: .leading, spacing: theme.id == .imprint ? 12 : 24, content: content)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 22).padding(.vertical, 14)
+                .padding(.horizontal, theme.id == .imprint ? 24 : 22).padding(.vertical, 14)
         }
-        .background(theme.page(mode))
-        .foregroundStyle(theme.ink(mode))
+        .background {
+            if theme.id == .imprint { ImprintPaper() } else { theme.page(mode) }
+        }
+        .foregroundStyle(theme.id == .imprint ? Color.printText : theme.ink(mode))
         .scrollDismissesKeyboard(.interactively)
     }
 }
@@ -225,7 +227,7 @@ struct AdaptiveRow<Content: View>: View {
 
 // System secondary text can disappear against the chalk background in bright light.
 extension ShapeStyle where Self == Color {
-    static var logSecondary: Color {
+    nonisolated static var logSecondary: Color {
         Color(uiColor: UIColor { traits in
             traits.userInterfaceStyle == .dark ? UIColor(white: 0.76, alpha: 1)
                 : UIColor(red: 0.29, green: 0.36, blue: 0.45, alpha: 1)

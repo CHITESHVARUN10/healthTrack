@@ -68,7 +68,7 @@ struct ImprintBloom: View {
             let dark = mode == .dark
             let n = min(count, Self.capacity)
             let pitch = Self.pitch(n)
-            let layers = scale > 0.6 ? 36 : 18
+            let layers = scale < 0.2 ? 15 : 46
             if n == 0 {
                 let circle = Path(ellipseIn: CGRect(x: -139, y: -139, width: 278, height: 278))
                 context.stroke(circle, with: .color(TrainingTheme.lilac), style: StrokeStyle(lineWidth: 3, dash: [3, 10]))
@@ -80,7 +80,9 @@ struct ImprintBloom: View {
                 let focus = selected == j
                 var petal = context
                 petal.rotate(by: .radians(pitch * Double(j) - 0.22))
-                petal.opacity = selected == nil || focus ? 0.9 : 0.29
+                petal.opacity = selected == nil || focus ? 0.86 : 0.29
+                let palette: [UInt32] = focus ? [0xA62A10, 0xFF5838, 0xFF965F, 0xFF5635] :
+                    dark ? [0x6044FF, 0x977AFF, 0x60BAFF, 0x96FBFF] : [0x150471, 0x5021F2, 0x325AFF, 0x23B7FF]
                 for i in 0..<layers {
                     let t = Double(i) / Double(layers - 1)
                     let inner = 65 + t * 10
@@ -96,10 +98,15 @@ struct ImprintBloom: View {
                         if k == 0 { path.move(to: point) } else { path.addLine(to: point) }
                     }
                     path.closeSubpath()
-                    let hue = focus ? 0.025 + t * 0.05 : 0.72 - t * 0.17
-                    let color = Color(hue: hue, saturation: dark ? 0.78 - 0.38 * t : 0.92,
-                                      brightness: dark || focus ? 1 : min(1, 0.5 + t * 1.4))
-                    petal.stroke(path, with: .color(color), lineWidth: scale > 0.6 ? 1.15 : 2.4)
+                    let index = min(2, Int(t * 3))
+                    let blend = t * 3 - Double(index)
+                    func channel(_ shift: Int) -> Double {
+                        let from = Double((palette[index] >> shift) & 255)
+                        let to = Double((palette[index + 1] >> shift) & 255)
+                        return (from + (to - from) * blend) / 255
+                    }
+                    let color = Color(red: channel(16), green: channel(8), blue: channel(0))
+                    petal.stroke(path, with: .color(color), lineWidth: scale < 0.2 ? 3 : dark ? 1.35 : 1)
                 }
             }
         }.accessibilityHidden(true)
@@ -115,9 +122,9 @@ struct RestRipple: View {
             let scale = min(size.width, size.height) / 356
             context.translateBy(x: size.width / 2, y: size.height / 2)
             context.scaleBy(x: scale, y: scale)
-            let waves = Double(min(12, max(3, reps)))
-            for i in 0...26 {
-                let t = Double(i) / 26
+            let waves = Double(min(12, max(1, reps)))
+            for i in 0...54 {
+                let t = Double(i) / 54
                 var path = Path()
                 for k in 0..<200 {
                     let a = Double(k) * .pi / 100
@@ -127,8 +134,8 @@ struct RestRipple: View {
                     if k == 0 { path.move(to: point) } else { path.addLine(to: point) }
                 }
                 path.closeSubpath()
-                context.stroke(path, with: .color(Color(red: 0.48 + t * 0.5, green: 0.8 + 0.18 * sin(3 * t), blue: 1)),
-                               lineWidth: 1.45)
+                context.stroke(path, with: .color(Color(red: (140 + t * 105) / 255, green: (210 + 40 * sin(3 * t)) / 255, blue: 1, opacity: 0.78)),
+                               lineWidth: 0.9)
             }
         }.accessibilityHidden(true)
     }
@@ -137,21 +144,32 @@ struct RestRipple: View {
 struct PaceWaves: View {
     let pace: Double?
 
+    @Environment(\.colorScheme) private var mode
+
     var body: some View {
         Canvas { context, size in
+            context.scaleBy(x: size.width / 400, y: size.height / 200)
             let rate = min(1, max(0.1, 240 / max(1, pace ?? 2400)))
-            for i in 0..<34 {
-                let t = Double(i) / 33
+            let wrist = size.width < 240
+            let layers = wrist ? 38 : 76
+            for i in 0..<layers {
+                let t = Double(i) / Double(layers - 1)
                 var path = Path()
-                for k in 0...120 {
-                    let x = Double(k) / 120
-                    let a = x * .pi * (2 + 2 * rate)
-                    let wave = 0.28 * sin(a + t * 3) + 0.1 * cos(2 * a - t)
-                    let y = 0.28 + t * 0.44 + rate * wave * sin(.pi * x)
-                    let point = CGPoint(x: x * size.width, y: y * size.height)
+                for k in 0...200 {
+                    let a = Double(k) / 200
+                    let b = a + 0.11 * (t - 0.5) + 0.024 * sin(10 * a + t * 3)
+                    // A tempo-driven motif, not an invented pace history.
+                    let height = 0.42 + rate * (0.28 * cos(b * 15) - 0.19 * sin(b * 28))
+                    let y = 149 - height * (122 - 80*t) + 34*t + sin(12*a + t*5)*13 + 8*cos(19*a - 4*t)
+                    let point = CGPoint(x: a * 400, y: y)
                     if k == 0 { path.move(to: point) } else { path.addLine(to: point) }
                 }
-                context.stroke(path, with: .color(Color(hue: 0.72 - t * 0.17, saturation: 0.8, brightness: 1)), lineWidth: 1)
+                let light = (mode == .dark ? 0.75 : 0.53) - 0.14*t
+                let colors = [203.0,246,268,231,188].map { hue in
+                    Color.imprintInk(hue - 22*t, saturation: 0.98, lightness: light).opacity(0.85 - 0.32*t)
+                }
+                context.stroke(path, with: .linearGradient(Gradient(colors: colors), startPoint: .zero,
+                                                           endPoint: CGPoint(x: 400, y: 0)), lineWidth: wrist ? 2.4 : 1.05)
             }
         }.accessibilityHidden(true)
     }
