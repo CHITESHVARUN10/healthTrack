@@ -23,6 +23,8 @@ public final class SyncEngine: NSObject {
     public var container: ModelContainer?
     /// Called for live messages from the other device.
     public var onLiveMessage: ((LiveMessage) -> Void)?
+    /// Called after synced records from the other device have been saved.
+    public var onItems: (([SyncItem]) -> Void)?
     /// Called when a synced profile arrives.
     public var onProfile: ((AthleteProfile) -> Void)?
 
@@ -79,6 +81,7 @@ public final class SyncEngine: NSObject {
             _ = try? applier.apply(item)
         }
         lastReceivedAt = .now
+        onItems?(items)
     }
 
     private func updateState() {

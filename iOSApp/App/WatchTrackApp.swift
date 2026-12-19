@@ -68,6 +68,15 @@ final class PhoneAppModel {
         let sync = SyncEngine.shared
         sync.onLiveMessage = { [weak self] message in self?.live.receive(message) }
         sync.onProfile = { [weak self] profile in self?.profile = profile }
+        // A finished workout record from the watch closes the live card, even if the "ended" message was lost.
+        sync.onItems = { [weak self] items in
+            for case .session(let record) in items where record.endedAt != nil { self?.live.workoutEnded(record.id) }
+        }
+        live.isFinished = { [weak self] id in
+            guard let context = self?.container.mainContext else { return false }
+            let found = try? context.fetch(FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.id == id && $0.endedAt != nil })).first
+            return found != nil
+        }
         sync.activate(container: container)
         TrainingQueries(context: container.mainContext).backfillDayIDs()
     }

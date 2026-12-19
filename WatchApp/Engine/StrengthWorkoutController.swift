@@ -1,3 +1,4 @@
+import CoreMotion
 import Foundation
 import HealthKit
 import SwiftData
@@ -55,8 +56,12 @@ final class StrengthWorkoutController: NSObject {
     private var heartSamples: [(date: Date, bpm: Double)] = []
     private var setStartedAt: Date?
     private var pendingTimes: (start: Date, end: Date, reason: SetEndReason, metrics: SetMetrics, reps: [TimedRep])?
-    /// Reps seen while resting; two in a row start the next set hands-free.
+    /// Reps seen while resting; three alike in a row start the next set hands-free.
     private var restReps: [TimedRep] = []
+    private var startGate = SetStartGate()
+    /// Steps counted by the watch during the workout, to tell walking between sets from reps.
+    private let pedometer = CMPedometer()
+    private var stepLog: [(date: Date, steps: Int)] = []
     private var restTask: Task<Void, Never>?
 
     private var writer: SessionWriter { SessionWriter(context: container.mainContext) }
@@ -113,6 +118,7 @@ final class StrengthWorkoutController: NSObject {
         } catch {
             errorMessage = "Couldn't start the workout session: \(error.localizedDescription)"
         }
+        startStepCounting(from: now)
         isActive = true
         phase = .choosingExercise
         Haptics.started()
@@ -128,6 +134,7 @@ final class StrengthWorkoutController: NSObject {
         if !plannedExercises.contains(where: { $0.id == exercise.id }) { plannedExercises.append(exercise) }
         liveReps = []
         restReps = []
+        startGate.reset()
         setStartedAt = nil
         phase = .ready
         if exercise.pattern.isTrackable { motion.arm(for: exercise.pattern) } else { motion.stop() }
@@ -139,8 +146,13 @@ final class StrengthWorkoutController: NSObject {
         guard phase == .ready || phase == .resting else { return }
         cancelRest()
         newRecords = []
-        setStartedAt = .now
+        let now = Date.now
+        setStartedAt = now
         liveReps = []
+        restReps = []
+        startGate.reset()
+        // Anything counted before the tap was setup (walking over, gripping, unracking).
+        if canCountReps { motion.discardReps(before: now.addingTimeInterval(-0.5)) }
         phase = .lifting
         publish()
     }
@@ -213,8 +225,8 @@ final class StrengthWorkoutController: NSObject {
         if let pending { logPendingSet(weight: pending.suggestedWeight, reps: pending.detectedReps, feltEffort: nil) }
         cancelRest()
         motion.stop()
+        pedometer.stopUpdates()
         let end = Date.now
-        hkSession?.end()
         var avg: Double?, max: Double?, kcal: Double?
         if let builder {
             try? await builder.endCollection(at: end)
@@ -229,8 +241,13 @@ final class StrengthWorkoutController: NSObject {
                       maxHeartRate: max ?? heartSamples.map(\.bpm).max(), activeEnergyKcal: kcal)
         SyncEngine.shared.send(writer.commit(session))
         summary = WorkoutSummary(session: session)
-        send(.ended(sessionID: session.id))
+        // Tell the phone before closing the mirrored session: once it's ended, that channel is gone and the
+        // phone would keep a stale "Choosing exercise" card. Sent on both channels; the phone ignores repeats.
         phase = .finished
+        if let snapshot { await sendNow(.snapshot(snapshot)) }
+        await sendNow(.ended(sessionID: session.id))
+        SyncEngine.shared.sendLive(.ended(sessionID: session.id))
+        hkSession?.end()
         isActive = false
         hkSession = nil
         builder = nil
@@ -272,19 +289,28 @@ final class StrengthWorkoutController: NSObject {
                 liveReps.append(rep)
                 Haptics.rep()
             case .ready, .resting:
-                // Two reps in a row start the set hands-free. One lone "rep" is usually walking to the
-                // bench or picking up the weights, so it is held back until a second one confirms it.
-                if let previous = restReps.last, rep.start.timeIntervalSince(previous.end) > 6 { restReps = [] }
-                restReps.append(rep)
-                if restReps.count >= 2 {
-                    cancelRest()
-                    newRecords = []
-                    setStartedAt = restReps[0].start
-                    liveReps = restReps
+                // Three alike reps in a row start the set hands-free. Walking over, gripping the bar or
+                // unracking make one or two odd "reps"; they're held back until a steady run confirms a set.
+                let opened = startGate.add(.init(start: rep.start.timeIntervalSinceReferenceDate,
+                                                 end: rep.end.timeIntervalSinceReferenceDate, amplitude: rep.amplitude))
+                restReps = startGate.run.count == 1 ? [rep] : restReps + [rep]
+                guard opened else { return }
+                let first = restReps[0].start
+                if steps(from: first.addingTimeInterval(-2), to: rep.end) >= 4 {
+                    // The watch counted steps meanwhile: that was walking around, not a set.
+                    startGate.reset()
                     restReps = []
-                    phase = .lifting
-                    Haptics.rep()
+                    return
                 }
+                cancelRest()
+                newRecords = []
+                setStartedAt = first
+                liveReps = restReps
+                restReps = []
+                startGate.reset()
+                motion.discardReps(before: first.addingTimeInterval(-0.3))
+                phase = .lifting
+                Haptics.rep()
             default:
                 return
             }
@@ -293,6 +319,7 @@ final class StrengthWorkoutController: NSObject {
             guard phase == .lifting else {
                 // Stray movement ended a "set" that never started: re-arm so the real set is still counted.
                 restReps = []
+                startGate.reset()
                 if let currentExercise, canCountReps, phase == .ready || phase == .resting { motion.arm(for: currentExercise.pattern) }
                 return
             }
@@ -419,6 +446,40 @@ final class StrengthWorkoutController: NSObject {
     private func publish() {
         guard let snapshot else { return }
         send(.snapshot(snapshot))
+    }
+
+    /// Like `send`, but waits until the message is out (used right before the mirrored session closes).
+    private func sendNow(_ message: LiveMessage) async {
+        guard let data = try? message.encoded() else { return }
+        if let hkSession {
+            do { try await hkSession.sendToRemoteWorkoutSession(data: data) }
+            catch { SyncEngine.shared.sendLive(message) }
+        } else {
+            SyncEngine.shared.sendLive(message)
+        }
+    }
+
+    // MARK: - Steps
+
+    private func startStepCounting(from date: Date) {
+        stepLog = []
+        guard CMPedometer.isStepCountingAvailable() else { return }
+        pedometer.startUpdates(from: date) { [weak self] data, _ in
+            guard let data else { return }
+            let entry = (date: data.endDate, steps: data.numberOfSteps.intValue)
+            Task { @MainActor in
+                guard let self else { return }
+                self.stepLog.append(entry)
+                if self.stepLog.count > 2000 { self.stepLog.removeFirst(500) }
+            }
+        }
+    }
+
+    /// Steps the watch counted between two moments, from the pedometer's running totals (0 if unknown).
+    private func steps(from: Date, to: Date) -> Int {
+        guard let last = stepLog.last(where: { $0.date <= to.addingTimeInterval(3) }) else { return 0 }
+        let before = stepLog.last(where: { $0.date <= from })?.steps ?? stepLog.first?.steps ?? 0
+        return max(last.steps - before, 0)
     }
 
     private func send(_ message: LiveMessage) {

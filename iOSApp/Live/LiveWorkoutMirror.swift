@@ -18,6 +18,8 @@ final class LiveWorkoutMirror: NSObject {
     var isLive: Bool { snapshot != nil && snapshot?.phase != .finished }
 
     private var mirrored: HKWorkoutSession?
+    /// Whether a workout has been saved as finished (set by the app; looks in the synced database).
+    @ObservationIgnored var isFinished: (UUID) -> Bool = { _ in false }
     private let health = HealthService.shared
     /// Lock screen and Dynamic Island card for the running workout.
     @ObservationIgnored let activities = LiveActivityController()
@@ -36,9 +38,7 @@ final class LiveWorkoutMirror: NSObject {
             lastUpdate = .now
             activities.apply(snap, profile: AthleteProfile.load())
         case .ended(let id):
-            if snapshot?.sessionID == id { snapshot = nil }
-            mirrored = nil
-            activities.end(sessionID: id)
+            workoutEnded(id)
         case .command:
             break
         }
@@ -47,8 +47,30 @@ final class LiveWorkoutMirror: NSObject {
     /// Called when the app comes to the foreground. iOS only lets a Live Activity start from the foreground,
     /// so this is when a workout begun on the watch gets its lock screen card.
     func refreshActivity() {
-        guard let snapshot, isLive else { return }
+        reconcile()
+        guard let snapshot, isLive else {
+            // Nothing running: make sure no old card is left on the lock screen.
+            activities.endAll()
+            return
+        }
         activities.apply(snapshot, profile: AthleteProfile.load())
+    }
+
+    /// The workout is over: clear the live state and close its lock screen card.
+    func workoutEnded(_ id: UUID) {
+        if snapshot?.sessionID == id {
+            snapshot = nil
+            mirrored = nil
+        }
+        activities.end(sessionID: id)
+    }
+
+    /// Drops a live state the watch can no longer be updating: the workout was saved as finished, or nothing
+    /// has been heard for a long time without a mirrored session (the "ended" message was lost).
+    func reconcile() {
+        guard let snapshot else { return }
+        let silent = mirrored == nil && (lastUpdate.map { Date.now.timeIntervalSince($0) > 20 * 60 } ?? true)
+        if snapshot.phase == .finished || isFinished(snapshot.sessionID) || silent { workoutEnded(snapshot.sessionID) }
     }
 
     /// Sends a command to the watch.
@@ -59,11 +81,17 @@ final class LiveWorkoutMirror: NSObject {
             Task {
                 do { try await mirrored.sendToRemoteWorkoutSession(data: data) }
                 catch {
-                    if !SyncEngine.shared.sendLive(message) { self.errorMessage = "The watch isn't reachable right now." }
+                    if !SyncEngine.shared.sendLive(message) {
+                        self.reconcile()
+                        if self.isLive { self.errorMessage = "The watch isn't reachable right now. Open WatchTrack on your watch and try again." }
+                    }
                 }
             }
         } else if !SyncEngine.shared.sendLive(message) {
-            errorMessage = "The watch isn't reachable right now."
+            reconcile()
+            // Already over on the watch: nothing to send, so no error.
+            guard isLive else { return }
+            errorMessage = "The watch isn't reachable right now. Open WatchTrack on your watch and try again."
         }
     }
 
@@ -94,10 +122,15 @@ final class LiveWorkoutMirror: NSObject {
 extension LiveWorkoutMirror: HKWorkoutSessionDelegate {
     nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didChangeTo toState: HKWorkoutSessionState,
                                     from fromState: HKWorkoutSessionState, date: Date) {
-        if toState == .ended || toState == .stopped {
+        // The watch ends its session only when the workout ends, so this is the workout finishing even if
+        // the "ended" message itself didn't make it.
+        if toState == .ended {
             Task { @MainActor in
+                if let id = self.snapshot?.sessionID { self.workoutEnded(id) }
                 self.mirrored = nil
             }
+        } else if toState == .stopped {
+            Task { @MainActor in self.mirrored = nil }
         }
     }
 

@@ -135,3 +135,96 @@ import Testing
         #expect(abs(total - 1797) / 1797 < 0.08)
     }
 }
+
+/// Patterns from a real gym session: setup movements, walking between sets, slow hinges.
+@Suite struct GymScenarioTests {
+    static func setupTwist(_ u: Double?) -> (gravity: SIMD3<Double>, accel: SIMD3<Double>) {
+        let angle = Synth.position(u) * 1.5   // gripping the bar, ducking under it
+        return (SIMD3(-cos(angle), 0.05, -sin(angle)), .zero)
+    }
+
+    /// Squat with the bar on the back: wrist drops 50 cm and the torso leans a little.
+    static func squat(_ u: Double?) -> (gravity: SIMD3<Double>, accel: SIMD3<Double>) {
+        let lean = Synth.position(u) * 0.12
+        let g = SIMD3(-sin(lean), 0.0, -cos(lean))
+        guard let u else { return (g, .zero) }
+        let w = 2 * Double.pi / 2.5
+        return (g, g * (0.5 * w * w / 2 * cos(2 * .pi * u) / 9.81))  // down first: acceleration along gravity
+    }
+
+    @Test func unrackingDoesNotStopSquatsAtTwo() {
+        var a = Synth(); a.rate = 100; a.restAfter = 1.5
+        let setup = a.samples(durations: [1.4, 1.4], pause: 0.6, shape: Self.setupTwist)
+        var b = Synth(restBefore: 0.5, restAfter: 8); b.rate = 100; b.rng = SplitMix(seed: 21)
+        let squats = b.samples(durations: Array(repeating: 2.5, count: 8), pause: 0.6, shape: Self.squat)
+        let offset = (setup.last?.time ?? 0) + 0.01
+        let (detector, events) = run(setup + squats.map { MotionSample(time: $0.time + offset, gravity: $0.gravity, userAcceleration: $0.userAcceleration) },
+                                     config: .tuned(for: .wholeBody))
+        let ends = events.compactMap { if case .setEnded(let t) = $0 { t } else { nil } }
+        #expect(ends.count == 1)
+        #expect((ends.first ?? 0) > offset + 15)  // not before the squats were done
+        #expect(detector.repCount == 8 || detector.repCount == 10)
+        detector.discardReps(before: offset)
+        #expect(detector.repCount == 8)
+    }
+
+    @Test func walkingIsNotReps() {
+        var rng = SplitMix(seed: 4)
+        var samples: [MotionSample] = []
+        for i in 0..<(30 * 100) {
+            let t = Double(i) / 100
+            let swing = 0.45 * sin(2 * .pi * t / 1.1)            // arm swing, one per two steps
+            let g = SIMD3(-cos(swing), 0.05, -sin(swing))
+            let phase = t.truncatingRemainder(dividingBy: 0.55)
+            let jolt = phase < 0.04 ? -0.3 : 0                   // heel strike, upwards jolt (against gravity)
+            let a = g * jolt + SIMD3(rng.gauss(), rng.gauss(), rng.gauss()) * 0.02
+            samples.append(MotionSample(time: t, gravity: g, userAcceleration: a))
+        }
+        for pattern in [MotionPattern.elbowHinge, .wholeBody, .linearPush] {
+            let (detector, events) = run(samples, config: .tuned(for: pattern))
+            #expect(detector.repCount == 0, "\(pattern)")
+            #expect(!events.contains { if case .rep = $0 { true } else { false } }, "\(pattern)")
+        }
+    }
+
+    @Test func slowRomanianDeadliftsCount() {
+        var synth = Synth(); synth.rate = 100; synth.restAfter = 10
+        let rdl: (Double?) -> (gravity: SIMD3<Double>, accel: SIMD3<Double>) = { u in
+            guard let u else { return (SIMD3(0, 0, -1), .zero) }
+            let w = 2 * Double.pi / 4.5
+            return (SIMD3(0, 0, -1), SIMD3(0, 0, -1) * (0.45 * w * w / 2 * cos(2 * .pi * u) / 9.81))
+        }
+        let (detector, _) = run(synth.samples(durations: Array(repeating: 4.5, count: 8), pause: 0.8, shape: rdl),
+                                config: .tuned(for: .wholeBody))
+        #expect(detector.repCount == 8)
+    }
+
+    @Test func loneMovementIsForgotten() {
+        var a = Synth(); a.restAfter = 8
+        let lone = a.samples(durations: [1.5], shape: Self.setupTwist)
+        var b = Synth(restBefore: 0.5); b.rng = SplitMix(seed: 2)
+        let curls = b.samples(durations: Array(repeating: 1.8, count: 6), shape: Synth.curl)
+        let offset = (lone.last?.time ?? 0) + 0.02
+        let (detector, events) = run(lone + curls.map { MotionSample(time: $0.time + offset, gravity: $0.gravity, userAcceleration: $0.userAcceleration) },
+                                     config: .tuned(for: .elbowHinge))
+        #expect(detector.repCount == 6)
+        // The lone movement is reported live (it could have been a first rep) but isn't kept.
+        #expect(events.filter { if case .rep(let r) = $0 { r.start > offset } else { false } }.count == 6)
+    }
+
+    @Test func gateNeedsThreeAlikeReps() {
+        var gate = SetStartGate()
+        #expect(!add(&gate, .init(start: 0, end: 1.5, amplitude: 1.4)))   // grip
+        #expect(!add(&gate, .init(start: 2, end: 3.4, amplitude: 1.3)))   // unrack
+        #expect(!add(&gate, .init(start: 6, end: 8.5, amplitude: 0.5)))   // first squat: different, run restarts
+        #expect(!add(&gate, .init(start: 9, end: 11.4, amplitude: 0.52)))
+        #expect(add(&gate, .init(start: 12, end: 14.6, amplitude: 0.48)))
+        #expect(gate.run.first?.start == 6)
+        gate.reset()
+        #expect(!add(&gate, .init(start: 0, end: 1, amplitude: 0.5)))
+        #expect(!add(&gate, .init(start: 9, end: 10, amplitude: 0.5)))    // long gap
+        #expect(gate.run.count == 1)
+    }
+}
+
+private func add(_ gate: inout SetStartGate, _ rep: SetStartGate.Rep) -> Bool { gate.add(rep) }

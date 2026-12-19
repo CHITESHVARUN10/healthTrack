@@ -61,6 +61,12 @@ nonisolated final class MotionTracker: @unchecked Sendable {
         serial.async { self.paused = true }
     }
 
+    /// Forgets reps that began before `date` (setup movement before a set the lifter started by hand).
+    func discardReps(before date: Date) {
+        let uptime = ProcessInfo.processInfo.systemUptime + date.timeIntervalSinceNow
+        serial.async { self.detector.discardReps(before: uptime) }
+    }
+
     /// Stops the sensor entirely.
     func stop() {
         manager.stopDeviceMotionUpdates()

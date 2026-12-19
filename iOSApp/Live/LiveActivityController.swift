@@ -49,6 +49,15 @@ final class LiveActivityController {
         Task { await Self.end(id, content, dismissal: .after(.now.addingTimeInterval(5 * 60))) }
     }
 
+    /// Ends every WatchTrack card (used when no workout is running, to clear one left behind).
+    func endAll() {
+        activity = nil
+        lastState = nil
+        restStart = nil
+        let ids = Activity<WorkoutActivityAttributes>.activities.map(\.id)
+        for id in ids { Task { await Self.end(id, nil, dismissal: .immediate) } }
+    }
+
     /// Re-themes a running activity right after the user picks a new theme.
     func retheme(_ theme: AppTheme) {
         guard var state = lastState, state.theme != theme else { return }

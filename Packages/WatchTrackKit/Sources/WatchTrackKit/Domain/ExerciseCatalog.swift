@@ -80,7 +80,8 @@ public enum ExerciseCatalog {
         .init(id: "romanian-deadlift", name: "Romanian deadlift", muscle: .hamstrings, equipment: .barbell, pattern: .wholeBody),
         .init(id: "leg-curl", name: "Leg curl", muscle: .hamstrings, equipment: .machine, pattern: .stationary),
         .init(id: "hip-thrust", name: "Hip thrust", muscle: .glutes, equipment: .barbell, pattern: .wholeBody),
-        .init(id: "calf-raise", name: "Standing calf raise", muscle: .calves, equipment: .machine, pattern: .wholeBody),
+        // The wrist only rises 5–10 cm, too little to count reliably, so reps are entered.
+        .init(id: "calf-raise", name: "Standing calf raise", muscle: .calves, equipment: .machine, pattern: .stationary),
         .init(id: "seated-calf-raise", name: "Seated calf raise", muscle: .calves, equipment: .machine, pattern: .stationary),
         // Abs
         .init(id: "hanging-leg-raise", name: "Hanging leg raise", muscle: .abs, equipment: .bodyweight, pattern: .wholeBody),
