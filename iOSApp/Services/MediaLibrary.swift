@@ -138,7 +138,8 @@ final class MediaLibrary: NSObject {
         let scale = UIScreen.main.scale
         let target = CGSize(width: size.width * scale, height: size.height * scale)
         return await withCheckedContinuation { continuation in
-            imageManager.requestImage(for: asset, targetSize: target, contentMode: contentMode, options: options) { image, _ in
+            // @Sendable: Photos may answer on a background queue, where a main-actor closure would crash.
+            imageManager.requestImage(for: asset, targetSize: target, contentMode: contentMode, options: options) { @Sendable image, _ in
                 continuation.resume(returning: image)
             }
         }
@@ -154,7 +155,7 @@ final class MediaLibrary: NSObject {
         options.isNetworkAccessAllowed = true
         options.deliveryMode = .automatic
         return await withCheckedContinuation { continuation in
-            PHImageManager.default().requestPlayerItem(forVideo: asset, options: options) { item, _ in
+            PHImageManager.default().requestPlayerItem(forVideo: asset, options: options) { @Sendable item, _ in
                 continuation.resume(returning: item.map(AVPlayerItemBox.init))
             }
         }
@@ -237,7 +238,7 @@ extension MediaLibrary: PHPhotoLibraryChangeObserver {
 import AVFoundation
 
 /// Wraps AVPlayerItem so it can cross the continuation boundary.
-final class AVPlayerItemBox: @unchecked Sendable {
+nonisolated final class AVPlayerItemBox: @unchecked Sendable {
     let item: AVPlayerItem
     init(_ item: AVPlayerItem) { self.item = item }
 }

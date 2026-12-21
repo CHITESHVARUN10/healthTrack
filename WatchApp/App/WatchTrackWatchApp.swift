@@ -49,6 +49,21 @@ final class WatchAppModel {
         }
         sync.activate(container: container)
         TrainingQueries(context: container.mainContext).backfillDayIDs()
+        // If the app closed mid-workout, carry on where it was. watchOS usually relaunches us with the running
+        // HealthKit workout (see `handleActiveWorkoutRecovery`); give that a moment, then carry on without it.
+        Task { [strength] in
+            try? await Task.sleep(for: .seconds(3))
+            await strength.resume(recovered: nil)
+            #if DEBUG
+            // Simulator check of carrying on after a crash: start a workout mid-set, kill the app, relaunch.
+            if ProcessInfo.processInfo.arguments.contains("-debugStartCurl"), !strength.isActive,
+               let curl = ExerciseCatalog.definition(for: "barbell-curl") {
+                await strength.start(day: nil, split: nil)
+                strength.selectExercise(curl)
+                strength.startSet()
+            }
+            #endif
+        }
     }
 
     var queries: TrainingQueries { TrainingQueries(context: container.mainContext) }
@@ -62,6 +77,23 @@ final class WatchAppModel {
 }
 
 final class WatchAppDelegate: NSObject, WKApplicationDelegate {
+    /// watchOS relaunched the app after it closed during a workout; HealthKit kept the workout running.
+    func handleActiveWorkoutRecovery() {
+        HealthService.shared.store.recoverActiveWorkoutSession { @Sendable session, _ in
+            guard let session else { return }
+            Task { @MainActor in
+                let model = WatchAppModel.shared
+                switch session.workoutConfiguration.activityType {
+                case .running, .walking:
+                    // Runs aren't carried on yet: end it so what was recorded still reaches Health.
+                    session.end()
+                default:
+                    await model.strength.resume(recovered: session)
+                }
+            }
+        }
+    }
+
     /// The phone's "Start on watch" button lands here via `HKHealthStore.startWatchApp(toHandle:)`.
     func handle(_ workoutConfiguration: HKWorkoutConfiguration) {
         Task { @MainActor in

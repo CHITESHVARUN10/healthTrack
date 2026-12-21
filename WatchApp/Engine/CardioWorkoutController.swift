@@ -115,7 +115,7 @@ final class CardioWorkoutController: NSObject {
         relativeAltitude = nil
         altitudeAnchor = nil
         if CMAltimeter.isRelativeAltitudeAvailable() {
-            altimeter.startRelativeAltitudeUpdates(to: .main) { [weak self] data, _ in
+            altimeter.startRelativeAltitudeUpdates(to: .main) { @Sendable [weak self] data, _ in
                 guard let meters = data?.relativeAltitude.doubleValue else { return }
                 MainActor.assumeIsolated { self?.relativeAltitude = meters }
             }
@@ -146,7 +146,8 @@ final class CardioWorkoutController: NSObject {
                           at: fix.timestamp)
         }
         routePointCount = recorder?.points.count ?? 0
-        if !good.isEmpty { routeBuilder?.insertRouteData(good) { _, _ in } }
+        // @Sendable: HealthKit calls back on a background queue; a main-actor closure would crash there.
+        if !good.isEmpty { routeBuilder?.insertRouteData(good) { @Sendable _, _ in } }
         // Doppler speed: only when the receiver says it's within ~1 m/s, and the fix isn't stale.
         if let fix = good.last(where: { $0.speed >= 0 && $0.speedAccuracy >= 0 && $0.speedAccuracy <= 1 }),
            fix.timestamp.timeIntervalSinceNow > -5 {

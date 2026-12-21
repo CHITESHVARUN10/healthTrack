@@ -79,9 +79,17 @@ final class StrengthWorkoutController: NSObject {
     /// `oneOff` marks a swapped day that shouldn't move the rotation; nil follows today's swap, if any.
     func start(day: SplitDay?, split: TrainingSplit?, oneOff: Bool? = nil) async {
         guard !isActive else { return }
+        // A workout cut short by the app closing carries on rather than starting over.
+        if await resume(recovered: nil) { return }
         errorMessage = nil
         let health = HealthService.shared
-        do { try await health.requestAuthorization() } catch { errorMessage = "Health access is needed to read heart rate." }
+        var asksHealth = true
+        #if DEBUG
+        asksHealth = !ProcessInfo.processInfo.arguments.contains("-debugStartCurl") // simulator check, no prompt to tap
+        #endif
+        if asksHealth {
+            do { try await health.requestAuthorization() } catch { errorMessage = "Health access is needed to read heart rate." }
+        }
         profile = await health.refresh(AthleteProfile.load())
         profile.save()
         unit = profile.unit
@@ -100,6 +108,17 @@ final class StrengthWorkoutController: NSObject {
         session = writer.startSession(dayTitle: title, splitID: split?.id, dayIndex: day?.index, dayID: day?.id,
                                       oneOff: skipsRotation, source: .watch, at: now)
 
+        await beginHealthSession(at: now)
+        startStepCounting(from: now)
+        isActive = true
+        phase = .choosingExercise
+        Haptics.started()
+        publish()
+    }
+
+    /// Starts the HealthKit workout (heart rate, calories, keeps the app running) and mirrors it to the phone.
+    private func beginHealthSession(at date: Date) async {
+        let health = HealthService.shared
         let config = HKWorkoutConfiguration()
         config.activityType = .traditionalStrengthTraining
         config.locationType = .indoor
@@ -111,18 +130,166 @@ final class StrengthWorkoutController: NSObject {
             builder.delegate = self
             self.hkSession = hk
             self.builder = builder
-            hk.startActivity(with: now)
-            try await builder.beginCollection(at: now)
+            hk.startActivity(with: date)
+            try await builder.beginCollection(at: date)
             // Mirror to the iPhone so it can show the set live and send weights back.
             try? await hk.startMirroringToCompanionDevice()
         } catch {
             errorMessage = "Couldn't start the workout session: \(error.localizedDescription)"
         }
-        startStepCounting(from: now)
+    }
+
+    // MARK: - Carrying on after the app closes
+
+    /// Where the workout was, saved on every change so a crash or the system closing the app loses nothing.
+    private struct ResumeState: Codable {
+        var sessionID: UUID
+        var plannedExerciseIDs: [String]
+        var completedExerciseIDs: [String]
+        var currentExerciseID: String?
+        var phase: LivePhase
+        var setStartedAt: Date?
+        var liveRepCount: Int
+        var restEndsAt: Date?
+        var pending: PendingSet?
+        var pendingStart: Date?
+        var pendingEnd: Date?
+        var pendingReason: SetEndReason?
+        var pendingMetrics: SetMetrics?
+        var pendingDetected: Int?
+    }
+
+    private static let resumeKey = "strength.resume.v1"
+    private var lastSavedResume: Data?
+
+    private func saveResumeState() {
+        guard isActive, let session else { return }
+        let state = ResumeState(sessionID: session.id, plannedExerciseIDs: plannedExercises.map(\.id),
+                                completedExerciseIDs: completedExerciseIDs, currentExerciseID: currentExercise?.id,
+                                phase: phase, setStartedAt: setStartedAt, liveRepCount: liveReps.count, restEndsAt: restEndsAt,
+                                pending: pending, pendingStart: pendingTimes?.start, pendingEnd: pendingTimes?.end,
+                                pendingReason: pendingTimes?.reason, pendingMetrics: pendingTimes?.metrics,
+                                pendingDetected: pendingTimes?.reps.count)
+        guard let data = try? JSONEncoder().encode(state), data != lastSavedResume else { return }
+        lastSavedResume = data
+        UserDefaults.standard.set(data, forKey: Self.resumeKey)
+    }
+
+    private func clearResumeState() {
+        lastSavedResume = nil
+        UserDefaults.standard.removeObject(forKey: Self.resumeKey)
+    }
+
+    /// Picks the workout back up after the app was closed mid-workout: same session, exercise, logged sets, and
+    /// the set that was being lifted or confirmed. `recovered` is HealthKit's running workout, when watchOS
+    /// relaunched the app to recover it. Returns false when there's nothing to carry on.
+    @discardableResult
+    func resume(recovered: HKWorkoutSession?) async -> Bool {
+        guard !isActive else {
+            // Already carried on with a fresh HealthKit workout: close the recovered one so it saves to Health.
+            if let recovered, recovered !== hkSession { await Self.close(recovered) }
+            return isActive
+        }
+        guard let data = UserDefaults.standard.data(forKey: Self.resumeKey),
+              let state = try? JSONDecoder().decode(ResumeState.self, from: data) else {
+            if let recovered { await Self.close(recovered) }
+            return false
+        }
+        let id = state.sessionID
+        let stored = try? container.mainContext.fetch(FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.id == id })).first
+        guard let stored, stored.endedAt == nil else {
+            clearResumeState()
+            if let recovered { await Self.close(recovered) }
+            return false
+        }
+        // Too old to be the same visit to the gym: close it where the last set ended.
+        let lastActivity = stored.entries.flatMap(\.sets).map(\.endedAt).max() ?? stored.startedAt
+        if Date.now.timeIntervalSince(lastActivity) > 3 * 3600 {
+            writer.finish(stored, at: lastActivity)
+            SyncEngine.shared.send(writer.commit(stored))
+            clearResumeState()
+            if let recovered { await Self.close(recovered) }
+            return false
+        }
+
+        profile = AthleteProfile.load()
+        unit = profile.unit
+        session = stored
+        dayTitle = stored.dayTitle
+        startedAt = stored.startedAt
+        plannedExercises = state.plannedExerciseIDs.compactMap(queries.exercise(id:))
+        completedExerciseIDs = state.completedExerciseIDs
+        heartSamples = []
+        summary = nil
+        newRecords = []
+        workoutRecords = []
+        restReps = []
+        startGate.reset()
+        currentExercise = state.currentExerciseID.flatMap(queries.exercise(id:))
+        entry = currentExercise.map { writer.entry(for: $0, in: stored) }
+        loggedSets = (entry?.orderedSets ?? []).map { LoggedSetSummary(reps: $0.reps, weight: $0.weight, grind: $0.metrics?.grind) }
+        liveReps = []
+        setStartedAt = nil
+        pending = nil
+        pendingTimes = nil
+
+        if let recovered {
+            let builder = recovered.associatedWorkoutBuilder()
+            builder.dataSource = HKLiveWorkoutDataSource(healthStore: HealthService.shared.store,
+                                                         workoutConfiguration: recovered.workoutConfiguration)
+            recovered.delegate = self
+            builder.delegate = self
+            hkSession = recovered
+            self.builder = builder
+            try? await recovered.startMirroringToCompanionDevice()
+        } else {
+            await beginHealthSession(at: .now)
+        }
+        startStepCounting(from: .now)
         isActive = true
-        phase = .choosingExercise
+
+        let placeholders = { (count: Int, at: Date) in
+            (0..<count).map { TimedRep(index: $0, start: at, end: at, amplitude: 0, tremor: 0) }
+        }
+        if currentExercise != nil, let saved = state.pending, let start = state.pendingStart, let end = state.pendingEnd {
+            // A set was waiting for weight and reps: put it back exactly as it was.
+            pending = saved
+            pendingTimes = (start, end, state.pendingReason ?? .manual, state.pendingMetrics ?? SetMetrics(),
+                            placeholders(state.pendingDetected ?? saved.detectedReps, end))
+            liveReps = pendingTimes?.reps ?? []
+            phase = .logging
+        } else if let currentExercise, state.phase == .lifting, let start = state.setStartedAt, state.liveRepCount > 0 || !canCountReps {
+            // Mid-set: keep the reps counted so far as a set to confirm, so the lifter only checks the numbers.
+            let reps = placeholders(state.liveRepCount, start)
+            let previous = queries.previousSets(exerciseID: currentExercise.id, excluding: stored.id)
+                .map { (weight: $0.unit.convert($0.weight, to: unit), reps: $0.reps, grind: $0.metrics?.grind) }
+            let suggested = LoadAdvisor.suggestedWeight(currentSets: loggedSets.map { (weight: $0.weight, reps: $0.reps, grind: $0.grind) },
+                                                        previousSets: previous, unit: unit) ?? 0
+            let repGuess = canCountReps ? state.liveRepCount : (loggedSets.last?.reps ?? 10)
+            let now = Date.now
+            pending = PendingSet(setID: UUID(), detectedReps: repGuess, suggestedWeight: suggested,
+                                 durationSeconds: now.timeIntervalSince(start), grind: nil)
+            pendingTimes = (start, now, .manual, SetMetrics(), reps)
+            liveReps = reps
+            phase = .logging
+        } else if let currentExercise {
+            phase = .ready
+            if canCountReps { motion.arm(for: currentExercise.pattern) }
+            if state.phase == .resting, let ends = state.restEndsAt, ends > .now { beginRest(until: ends) }
+        } else {
+            phase = .choosingExercise
+        }
         Haptics.started()
         publish()
+        return true
+    }
+
+    /// Ends a HealthKit workout we can't use, saving what it recorded to Health.
+    private static func close(_ session: HKWorkoutSession) async {
+        let builder = session.associatedWorkoutBuilder()
+        session.end()
+        try? await builder.endCollection(at: .now)
+        _ = try? await builder.finishWorkout()
     }
 
     func selectExercise(_ exercise: ExerciseDefinition) {
@@ -240,6 +407,7 @@ final class StrengthWorkoutController: NSObject {
         writer.finish(session, at: end, averageHeartRate: avg ?? heartSamples.map(\.bpm).average,
                       maxHeartRate: max ?? heartSamples.map(\.bpm).max(), activeEnergyKcal: kcal)
         SyncEngine.shared.send(writer.commit(session))
+        clearResumeState()
         summary = WorkoutSummary(session: session)
         // Tell the phone before closing the mirrored session: once it's ended, that channel is gone and the
         // phone would keep a stale "Choosing exercise" card. Sent on both channels; the phone ignores repeats.
@@ -366,10 +534,11 @@ final class StrengthWorkoutController: NSObject {
 
     // MARK: - Rest & recovery
 
-    private func beginRest() {
+    private func beginRest(until end: Date? = nil) {
         phase = .resting
         restReps = []
-        let ends = Date.now.addingTimeInterval(TimeInterval(profile.defaultRestSeconds))
+        startGate.reset()
+        let ends = end ?? Date.now.addingTimeInterval(TimeInterval(profile.defaultRestSeconds))
         restEndsAt = ends
         if let currentExercise, canCountReps { motion.arm(for: currentExercise.pattern) }
         restTask = Task { [weak self] in
@@ -444,6 +613,7 @@ final class StrengthWorkoutController: NSObject {
     }
 
     private func publish() {
+        saveResumeState()
         guard let snapshot else { return }
         send(.snapshot(snapshot))
     }
@@ -464,7 +634,9 @@ final class StrengthWorkoutController: NSObject {
     private func startStepCounting(from date: Date) {
         stepLog = []
         guard CMPedometer.isStepCountingAvailable() else { return }
-        pedometer.startUpdates(from: date) { [weak self] data, _ in
+        // @Sendable: CoreMotion calls this on its own queue. A closure formed here would otherwise be
+        // main-actor isolated, and Swift traps the moment it runs off the main thread (the gym crash).
+        pedometer.startUpdates(from: date) { @Sendable [weak self] data, _ in
             guard let data else { return }
             let entry = (date: data.endDate, steps: data.numberOfSteps.intValue)
             Task { @MainActor in
