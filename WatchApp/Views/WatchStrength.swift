@@ -201,7 +201,8 @@ struct ReadyFace: View {
                 }.buttonStyle(.plain).handGestureShortcut(.primaryAction)
             }
         } else {
-            VStack(alignment: .leading, spacing: W.gap) {
+            let centerManual = theme.id == .switchback && lifting && !tracking
+            VStack(alignment: centerManual ? .center : .leading, spacing: W.gap) {
                 IndexLine("Set \(number)")
                 if !dim && !lifting {
                     ZStack(alignment: .leading) {
@@ -213,9 +214,11 @@ struct ReadyFace: View {
                     }.frame(maxHeight: .infinity)
                 } else {
                     Text(exercise).font(theme.heading(W.minor)).minimumScaleFactor(W.scale).lineLimit(2)
+                        .multilineTextAlignment(centerManual ? .center : .leading)
                 }
                 if lifting {
                     Text(began, style: .timer).font(theme.figure(W.heading)).monospacedDigit()
+                        .multilineTextAlignment(centerManual ? .center : .leading)
                         .accessibilityLabel("Set time")
                     Text("Enter reps after this set").glance(W.note)
                 } else {

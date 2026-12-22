@@ -61,6 +61,12 @@ final class StrengthWorkoutController: NSObject {
     /// Reps seen while resting; three alike in a row start the next set hands-free.
     private var restReps: [TimedRep] = []
     private var startGate = SetStartGate()
+    /// Set by a hands-free start: the set is shown and counted from the first rep, but stays provisional until
+    /// three alike reps confirm it. If it stops short (walking, adjusting, unracking), it is dropped and the
+    /// screen goes back to where it was. Holds the phase to go back to.
+    private var provisional: LivePhase?
+    /// Drops a provisional set when no further rep follows (one stray movement never ends a set on its own).
+    private var provisionalTimeout: Task<Void, Never>?
     /// Steps counted by the watch during the workout, to tell walking between sets from reps.
     private let pedometer = CMPedometer()
     private var stepLog: [(date: Date, steps: Int)] = []
@@ -227,6 +233,7 @@ final class StrengthWorkoutController: NSObject {
         workoutRecords = []
         restReps = []
         startGate.reset()
+        provisional = nil
         currentExercise = state.currentExerciseID.flatMap(queries.exercise(id:))
         entry = currentExercise.map { writer.entry(for: $0, in: stored) }
         loggedSets = (entry?.orderedSets ?? []).map { LoggedSetSummary(reps: $0.reps, weight: $0.weight, grind: $0.metrics?.grind) }
@@ -304,6 +311,7 @@ final class StrengthWorkoutController: NSObject {
         liveReps = []
         restReps = []
         startGate.reset()
+        provisional = nil
         setStartedAt = nil
         phase = .ready
         if exercise.pattern.isTrackable { motion.arm(for: exercise.pattern) } else { motion.stop() }
@@ -384,6 +392,7 @@ final class StrengthWorkoutController: NSObject {
         currentExercise = nil
         entry = nil
         loggedSets = []
+        provisional = nil
         liveReps = []
         phase = .choosingExercise
         publish()
@@ -474,36 +483,58 @@ final class StrengthWorkoutController: NSObject {
         case .rep(let rep):
             switch phase {
             case .lifting:
-                liveReps.append(rep)
+                if provisional != nil {
+                    // Still provisional: keep checking the reps look like one steady set.
+                    let confirmed = startGate.add(gateRep(rep))
+                    if startGate.run.count == 1 {
+                        // Didn't match the earlier ones (setup movement first): the set starts here instead.
+                        liveReps = [rep]
+                        setStartedAt = rep.start
+                        motion.discardReps(before: rep.start.addingTimeInterval(-0.3))
+                    } else {
+                        liveReps.append(rep)
+                    }
+                    if confirmed {
+                        if steps(from: liveReps[0].start.addingTimeInterval(-2), to: rep.end) >= 4 {
+                            // The watch counted steps meanwhile: that was walking around, not a set.
+                            dropProvisionalSet()
+                            return
+                        }
+                        provisional = nil
+                        provisionalTimeout?.cancel()
+                        startGate.reset()
+                        cancelRest()
+                    }
+                } else {
+                    liveReps.append(rep)
+                }
+                if provisional != nil { scheduleProvisionalTimeout(after: rep) }
                 Haptics.rep()
             case .ready, .resting:
-                // Three alike reps in a row start the set hands-free. Walking over, gripping the bar or
-                // unracking make one or two odd "reps"; they're held back until a steady run confirms a set.
-                let opened = startGate.add(.init(start: rep.start.timeIntervalSinceReferenceDate,
-                                                 end: rep.end.timeIntervalSinceReferenceDate, amplitude: rep.amplitude))
-                restReps = startGate.run.count == 1 ? [rep] : restReps + [rep]
-                guard opened else { return }
-                let first = restReps[0].start
-                if steps(from: first.addingTimeInterval(-2), to: rep.end) >= 4 {
-                    // The watch counted steps meanwhile: that was walking around, not a set.
-                    startGate.reset()
-                    restReps = []
-                    return
-                }
-                cancelRest()
-                newRecords = []
-                setStartedAt = first
-                liveReps = restReps
-                restReps = []
+                // Show the set from the very first rep so the lifter knows it's counting. It's provisional until
+                // three alike reps confirm it (see `provisional`); walking with steps never opens one.
+                guard steps(from: rep.start.addingTimeInterval(-3), to: rep.end) < 3 else { return }
+                provisional = phase
                 startGate.reset()
-                motion.discardReps(before: first.addingTimeInterval(-0.3))
+                _ = startGate.add(gateRep(rep))
+                newRecords = []
+                setStartedAt = rep.start
+                liveReps = [rep]
+                restReps = []
+                motion.discardReps(before: rep.start.addingTimeInterval(-0.3))
                 phase = .lifting
+                scheduleProvisionalTimeout(after: rep)
                 Haptics.rep()
             default:
                 return
             }
             publish()
         case .setEnded(let lastRepEnd):
+            if provisional != nil, phase == .lifting {
+                // Stopped before three alike reps: not a set after all.
+                dropProvisionalSet()
+                return
+            }
             guard phase == .lifting else {
                 // Stray movement ended a "set" that never started: re-arm so the real set is still counted.
                 restReps = []
@@ -518,7 +549,45 @@ final class StrengthWorkoutController: NSObject {
         }
     }
 
+    private func gateRep(_ rep: TimedRep) -> SetStartGate.Rep {
+        .init(start: rep.start.timeIntervalSinceReferenceDate, end: rep.end.timeIntervalSinceReferenceDate, amplitude: rep.amplitude)
+    }
+
+    /// Waits about two rep-lengths (5–9 s) for the next rep; if none comes, the provisional set is dropped.
+    private func scheduleProvisionalTimeout(after rep: TimedRep) {
+        provisionalTimeout?.cancel()
+        let wait = min(max(rep.duration * 2.5, 5), 9)
+        provisionalTimeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled, let self, self.provisional != nil, self.phase == .lifting,
+                  self.liveReps.last == rep else { return }
+            self.dropProvisionalSet()
+        }
+    }
+
+    /// Takes back a provisional hands-free set: back to the rest timer (if it's still running) or ready.
+    private func dropProvisionalSet() {
+        let back = provisional
+        provisional = nil
+        provisionalTimeout?.cancel()
+        startGate.reset()
+        liveReps = []
+        restReps = []
+        setStartedAt = nil
+        if back == .resting, let ends = restEndsAt, ends > .now {
+            phase = .resting
+        } else {
+            restEndsAt = nil
+            phase = .ready
+        }
+        if let currentExercise, canCountReps { motion.arm(for: currentExercise.pattern) }
+        publish()
+    }
+
     private func closeSet(reps allReps: [TimedRep], end: Date, reason: SetEndReason) {
+        // Ending a set by hand confirms it, however many reps it has.
+        provisional = nil
+        provisionalTimeout?.cancel()
         guard let currentExercise else { return }
         // Drop stray reps from before the set began (e.g. picking the dumbbells up).
         let reps = setStartedAt.map { start in allReps.filter { $0.start >= start.addingTimeInterval(-0.5) } } ?? allReps
