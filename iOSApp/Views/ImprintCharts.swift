@@ -30,6 +30,7 @@ private struct PlotSelection: ViewModifier {
             if data.indices.contains(next) { selected = data[next].date }
         }
         .accessibilityChartDescriptor(description)
+        .sensoryFeedback(.selection, trigger: selected) { old, new in old != new && new != nil }
     }
 
     private var accessibleReading: String {
@@ -160,8 +161,9 @@ struct ImprintSteps: View {
                 ("Distance", distance.map { "\(WorkoutFormat.number($0 / 1000)) km" } ?? "–"),
                 ("Daily average", Int((total / Double(data.count)).rounded()).formatted())
             ])
-            Text("Tap a day to see its distance. Phone and watch readings are combined.").printHint()
-            Text("\(Int(total.rounded()).formatted()) total steps · Days without readings count as zero.").printHint()
+            ImprintRule().padding(.vertical, 4)
+            Text("\(Int(total.rounded()).formatted()) steps in \(data.count) days").font(.imprint(16, .bold))
+            Text("Includes iPhone and Watch readings. Days without readings count as zero.").printHint()
         }
     }
 

@@ -39,7 +39,10 @@ struct MirroredWorkout: View {
                 }
             }
             if snapshot.phase == .choosingExercise {
-                WorkoutChoices(ids: snapshot.plannedExerciseIDs, completed: snapshot.completedExerciseIDs, mirrored: true) {
+                let groups = snapshot.dayMuscles ?? ExerciseCatalog.browseMuscles(
+                    title: snapshot.dayTitle, configured: [], planned: snapshot.plannedExerciseIDs.compactMap(model.queries.exercise(id:)))
+                WorkoutChoices(ids: snapshot.plannedExerciseIDs, completed: snapshot.completedExerciseIDs,
+                               dayMuscles: groups, mirrored: true) {
                     live.send(.selectExercise(id: $0.id))
                 }
             } else {
@@ -101,11 +104,14 @@ struct MirroredWorkout: View {
                         Text("\(exercise) · Set \(snapshot.setNumber)").font(.imprint(22, .bold))
                     }.multilineTextAlignment(.center)
                     HStack(spacing: 12) {
-                        Button("Skip rest") { live.send(.skipRest) }
-                            .frame(maxWidth: .infinity, minHeight: 60).background(.white.opacity(0.14), in: Capsule())
-                        Button("Next set") { live.send(.startSet) }
-                            .frame(maxWidth: .infinity, minHeight: 60).foregroundStyle(TrainingTheme.iris)
-                            .background(.white, in: Capsule())
+                        Button { live.send(.skipRest) } label: {
+                            Text("Skip rest").frame(maxWidth: .infinity, minHeight: 60)
+                                .background(.white.opacity(0.14), in: Capsule()).contentShape(Rectangle())
+                        }
+                        Button { live.send(.startSet) } label: {
+                            Text("Next set").frame(maxWidth: .infinity, minHeight: 60).foregroundStyle(TrainingTheme.iris)
+                                .background(.white, in: Capsule()).contentShape(Rectangle())
+                        }
                     }.font(.imprint(18, .bold)).buttonStyle(.plain)
                     if let kinds = snapshot.lastSetRecords { RecordNotice(kinds: kinds) }
                 } else if snapshot.phase == .ready {
@@ -241,6 +247,8 @@ struct SetEditor: View {
     @State private var weightText: String
     @State private var repsText: String
     @State private var felt: Int?
+    private enum Input { case weight, reps }
+    @FocusState private var input: Input?
 
     init(unit: WeightUnit, step: Double? = nil, weight: Double, reps: Int, number: Int, grind: Double?,
          target: Int? = nil, durations: [Double] = [], save: @escaping (Double, Int, Int?) -> Void) {
@@ -257,11 +265,16 @@ struct SetEditor: View {
 
     private var load: Double? { weightText.decimal }
     private var reps: Int? { Int(repsText) }
+    private var validationMessage: String? {
+        guard (0...9999).contains(load ?? -1) else { return "Enter a weight from 0 to 9,999." }
+        guard (1...9999).contains(reps ?? 0) else { return "Enter 1 to 9,999 reps." }
+        return nil
+    }
 
     var body: some View {
         VStack(spacing: 16) {
             if theme.id == .imprint {
-                RepPrint(count: max(0, reps ?? 0), durations: durations).frame(maxWidth: 235)
+                RepPrint(count: max(0, reps ?? 0), durations: durations).frame(maxWidth: 195)
                 if let grind { Text("Grind \(Int(grind)) / 100").printHint() }
             } else {
                 AdaptiveRow {
@@ -276,6 +289,10 @@ struct SetEditor: View {
             }
             field("Reps", $repsText, decimal: false) { direction in
                 repsText = String(max(0, min(9999, reps ?? 0) + direction))
+            }
+            if theme.id == .imprint, let validationMessage {
+                Text(validationMessage)
+                    .printHint().frame(maxWidth: .infinity, alignment: .leading)
             }
             AdaptiveRow {
                 Text("Effort")
@@ -292,24 +309,60 @@ struct SetEditor: View {
             } label: {
                 if theme.id == .imprint { Label("Save set", systemImage: "checkmark") }
                 else { Text("Save set") }
-            }.buttonStyle(LiftButton()).disabled(!(0...9999).contains(load ?? -1) || !(1...9999).contains(reps ?? 0))
+            }.buttonStyle(LiftButton()).disabled(validationMessage != nil)
+        }
+        .toolbar {
+            if theme.id == .imprint && input != nil {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button(input == .weight ? "Next" : "Done") { input = input == .weight ? .reps : nil }
+                }
+            }
         }
     }
 
-    private func field(_ title: String, _ value: Binding<String>, decimal: Bool, adjust: @escaping (Int) -> Void) -> some View {
-        HStack {
-            Button { adjust(-1) } label: { Image(systemName: "minus").frame(width: 48, height: 48) }
-                .accessibilityLabel("Decrease \(title)")
-            VStack(spacing: 0) {
-                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.logSecondary)
-                TextField(title, text: value)
-                    .multilineTextAlignment(.center).keyboardType(decimal ? .decimalPad : .numberPad)
-                    .font(theme.figure(40)).minimumScaleFactor(0.65)
+    @ViewBuilder private func field(_ title: String, _ value: Binding<String>, decimal: Bool, adjust: @escaping (Int) -> Void) -> some View {
+        if theme.id == .imprint {
+            let target: Input = decimal ? .weight : .reps
+            HStack(spacing: 8) {
+                stepButton(title, direction: -1, adjust: adjust)
+                VStack(spacing: 0) {
+                    Text(title).font(.imprint(14, .bold)).foregroundStyle(Color.printMuted)
+                    TextField(title, text: value)
+                        .accessibilityLabel(title)
+                        .multilineTextAlignment(.center).keyboardType(decimal ? .decimalPad : .numberPad)
+                        .font(.imprint(32, .heavy)).monospacedDigit().minimumScaleFactor(0.6)
+                        .focused($input, equals: target)
+                }.frame(maxWidth: .infinity).contentShape(Rectangle()).onTapGesture { input = target }
+                stepButton(title, direction: 1, adjust: adjust)
             }
-            Button { adjust(1) } label: { Image(systemName: "plus").frame(width: 48, height: 48) }
-                .accessibilityLabel("Increase \(title)")
+            .padding(6).background(Color.printTile, in: RoundedRectangle(cornerRadius: 28))
+            .overlay {
+                RoundedRectangle(cornerRadius: 28).strokeBorder(Color.printAccent, lineWidth: input == target ? 2 : 0)
+                    .allowsHitTesting(false)
+            }
+        } else {
+            HStack {
+                Button { adjust(-1) } label: { Image(systemName: "minus").frame(width: 48, height: 48) }
+                    .accessibilityLabel("Decrease \(title)")
+                VStack(spacing: 0) {
+                    Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.logSecondary)
+                    TextField(title, text: value)
+                        .multilineTextAlignment(.center).keyboardType(decimal ? .decimalPad : .numberPad)
+                        .font(theme.figure(40)).minimumScaleFactor(0.65)
+                }
+                Button { adjust(1) } label: { Image(systemName: "plus").frame(width: 48, height: 48) }
+                    .accessibilityLabel("Increase \(title)")
+            }
+            .buttonStyle(.bordered)
         }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(theme.id == .imprint ? .circle : .automatic)
+    }
+
+    private func stepButton(_ title: String, direction: Int, adjust: @escaping (Int) -> Void) -> some View {
+        Button { adjust(direction) } label: {
+            Image(systemName: direction < 0 ? "minus" : "plus")
+                .font(.title3.weight(.semibold)).foregroundStyle(Color.printAccent)
+                .frame(width: 50, height: 50).background(Color.printPaper, in: Circle())
+        }.buttonStyle(.plain).accessibilityLabel((direction < 0 ? "Decrease " : "Increase ") + title)
     }
 }

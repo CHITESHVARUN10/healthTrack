@@ -237,7 +237,9 @@ private struct DayEditor: View {
         .navigationTitle("Edit day")
         .toolbar { EditButton() }
         .sheet(isPresented: $picking) {
-            ExerciseChooser(excluded: day.exerciseIDs) { exercise in
+            let groups = ExerciseCatalog.browseMuscles(title: day.title, configured: day.muscles,
+                                                      planned: day.exerciseIDs.compactMap(model.queries.exercise(id:)))
+            ExerciseChooser(excluded: day.exerciseIDs, dayMuscles: groups, dayLabel: "This day") { exercise in
                 day.exerciseIDs.append(exercise.id)
                 if !day.muscles.contains(exercise.muscle) { day.muscles.append(exercise.muscle) }
             }
@@ -250,27 +252,44 @@ struct ExerciseChooser: View {
     @Environment(\.dismiss) private var dismiss
     @Query private var custom: [CustomExercise]
     var excluded: [String] = []
+    var dayMuscles: [MuscleGroup] = []
+    var dayLabel = "Today"
     var allowCreation = true
     let choose: (ExerciseDefinition) -> Void
     @State private var search = ""
+    @State private var showAll = false
     @State private var muscle: MuscleGroup?
     @State private var creating = false
 
     var body: some View {
+        let focused = !dayMuscles.isEmpty && !showAll
+        let groups = focused ? dayMuscles : muscle.map { [$0] } ?? MuscleGroup.allCases
         let exercises = (ExerciseCatalog.all + custom.map(\.definition)).filter {
-            !excluded.contains($0.id) && (muscle == nil || $0.muscle == muscle) &&
-            (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search))
+            !excluded.contains($0.id) && groups.contains($0.muscle) &&
+            (search.isEmpty || (theme.id == .imprint ? $0.matchesExerciseSearch(search) : $0.name.localizedCaseInsensitiveContains(search)))
         }
         NavigationStack {
             List {
-                Picker("Muscle", selection: $muscle) {
-                    Text("All muscles").tag(nil as MuscleGroup?)
-                    ForEach(MuscleGroup.allCases) { group in Text(group.displayName).tag(Optional(group)) }
+                if !dayMuscles.isEmpty {
+                    Picker("Show exercises", selection: $showAll) {
+                        Text(dayLabel).tag(false)
+                        Text("All exercises").tag(true)
+                    }.pickerStyle(.segmented)
+                    if focused {
+                        Text(dayMuscles.map(\.displayName).formatted(.list(type: .and)))
+                            .font(.subheadline).foregroundStyle(.logSecondary)
+                    }
+                }
+                if !focused {
+                    Picker("Muscle", selection: $muscle) {
+                        Text("All muscles").tag(nil as MuscleGroup?)
+                        ForEach(MuscleGroup.allCases) { group in Text(group.displayName).tag(Optional(group)) }
+                    }
                 }
                 if allowCreation {
                     Button("Create exercise", systemImage: "plus") { creating = true }
                 }
-                ForEach(MuscleGroup.allCases) { group in
+                ForEach(groups) { group in
                     let matches = exercises.filter { $0.muscle == group }
                     if !matches.isEmpty {
                         Section(group.displayName) {
@@ -280,9 +299,20 @@ struct ExerciseChooser: View {
                         }
                     }
                 }
-                if exercises.isEmpty { Text("No matches. Try another muscle or name.") }
+                if exercises.isEmpty {
+                    if focused {
+                        Text(search.isEmpty ? "All exercises for this day are already in the plan." : "No matches for this day.")
+                        Button("Show all exercises") { showAll = true; muscle = nil }
+                    } else {
+                        Text("No matches. Try another muscle or name.")
+                    }
+                    if !search.isEmpty || (!focused && muscle != nil) {
+                        Button("Clear filters") { search = ""; muscle = nil }
+                    }
+                }
             }
-            .searchable(text: $search, prompt: "Exercise name")
+            .onChange(of: showAll) { muscle = nil }
+            .searchable(text: $search, prompt: theme.id == .imprint ? "Lift, muscle or equipment" : "Exercise name")
             .imprintForm(theme)
             .navigationTitle("Choose exercise")
             .navigationBarTitleDisplayMode(.inline)

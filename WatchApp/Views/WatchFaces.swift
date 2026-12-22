@@ -13,8 +13,15 @@ extension View {
     }
 
     func instrumentPage() -> some View {
-        self.padding(.horizontal, W.section)
-            .padding(.bottom, W.section)
+        modifier(InstrumentInsets())
+    }
+}
+
+private struct InstrumentInsets: ViewModifier {
+    @Environment(\.trainingTheme) private var theme
+    func body(content: Content) -> some View {
+        content.padding(.horizontal, theme.id == .imprint ? Wrist.inset : W.section)
+            .padding(.bottom, theme.id == .imprint ? Wrist.bottom : W.section)
             .ignoresSafeArea(.container, edges: .vertical)
             .containerBackground(W.field, for: .tabView)
     }
@@ -34,7 +41,7 @@ struct IndexLine: View {
             .foregroundStyle(dim ? W.lowPower : theme.action)
             .padding(.leading, W.gap)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: W.status, alignment: .bottomLeading)
+            .frame(height: theme.id == .imprint ? Wrist.status : W.status, alignment: .bottomLeading)
             .padding(.trailing, W.badge)
             .padding(.bottom, W.gap)
             .accessibilityAddTraits(.isHeader)
@@ -68,14 +75,23 @@ struct Reading: View {
 }
 
 struct MetricLine: View {
+    @Environment(\.trainingTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var type
     let name: String
     let value: String
     var body: some View {
-        HStack(spacing: W.gap) {
-            Text(name).foregroundStyle(W.detail)
-            Spacer(minLength: W.flush)
-            Text(value).bold().monospacedDigit().layoutPriority(1)
-        }.fitLine().accessibilityElement(children: .combine)
+        if theme.id == .imprint && type.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).font(W.note).foregroundStyle(Wrist.secondary)
+                Text(value).fitLine(W.reading).bold()
+            }.accessibilityElement(children: .combine)
+        } else {
+            HStack(spacing: W.gap) {
+                Text(name).foregroundStyle(W.detail)
+                Spacer(minLength: W.flush)
+                Text(value).bold().monospacedDigit().layoutPriority(1)
+            }.fitLine().accessibilityElement(children: .combine)
+        }
     }
 }
 
@@ -108,8 +124,7 @@ struct PulseLine: View {
     }
 }
 
-/// An open label and a single, thumb-sized circular target. The entire row
-/// shares the same hit region, including the space between text and symbol.
+/// The entire row is tappable, including the space between text and symbol.
 struct ActionLine: View {
     @Environment(\.trainingTheme) private var theme
     @Environment(\.isEnabled) private var enabled
@@ -118,25 +133,36 @@ struct ActionLine: View {
     var destructive = false
 
     var body: some View {
-        if !destructive {
+        if theme.id == .imprint {
+            HStack(spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 14, weight: .bold)).accessibilityHidden(true)
+                Text(title).fitLine(W.title)
+            }
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: W.touch)
+            .foregroundStyle(destructive ? W.warning : TrainingTheme.midnight)
+            .background(destructive ? W.warning.opacity(0.15) : TrainingTheme.lilac, in: Capsule())
+            .opacity(enabled ? 1 : W.disabled)
+            .contentShape(Rectangle())
+        } else if !destructive {
             Label(title, systemImage: symbol)
-                .fitLine(theme.id == .switchback ? theme.heading(22) : W.title)
+                .fitLine(theme.heading(22))
                 .foregroundStyle(TrainingTheme.midnight)
                 .frame(maxWidth: .infinity, minHeight: W.touch)
                 .background { ThemeKey(secondary: false, wrist: true) }
                 .opacity(enabled ? 1 : W.disabled)
                 .contentShape(Rectangle())
         } else {
-            let color = destructive ? W.warning : theme.action
+            let color = W.warning
             HStack(spacing: W.gap) {
-                Text(title).glance(destructive ? W.reading : W.title)
+                Text(title).glance(W.reading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: symbol).font(W.title)
-                    .foregroundStyle(destructive ? color : W.field)
+                    .foregroundStyle(color)
                     .frame(width: W.touch, height: W.touch)
-                    .background(destructive ? color.opacity(0.18) : color, in: Circle())
+                    .background(color.opacity(0.18), in: Circle())
                     .accessibilityHidden(true)
-            }.foregroundStyle(destructive ? W.warning : W.ink)
+            }.foregroundStyle(W.warning)
                 .opacity(enabled ? 1 : W.disabled)
                 .contentShape(Rectangle())
         }
@@ -152,23 +178,60 @@ struct IndexRow: View {
     var selected = false
     var completed = false
     var tally: Int?
+    var navigates = false
+    var isExercise = false
+
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
-        HStack(spacing: W.space) {
-            if theme.id == .switchback || completed || symbol != nil {
-                Group {
-                    if completed { Image(systemName: "checkmark.circle.fill").accessibilityLabel("Completed") }
-                    else if let tally {
-                        let n = min(10, tally)
-                        TrainingMarks(values: (0..<n).map { $0 == n - 1 ? 1 : 0.75 })
-                            .frame(height: W.trace)
-                    } else if let number {
-                        Text("\(number)").font(theme.heading(W.minor)).accessibilityLabel("Day \(number)")
-                    } else if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
-                }.font(W.icon).frame(width: W.minor).foregroundStyle(completed ? theme.plate : theme.action)
+        if theme.id == .imprint { imprintRow } else { trailRow }
+    }
+
+    private var imprintRow: some View {
+        // A lift opens immediately. Reserve the chevron for navigation, and
+        // let long exercise names use the whole row on narrow screens.
+        let showIcon = symbol != nil && !isExercise && !type.isAccessibilitySize
+        let marked = selected || completed
+        return HStack(spacing: 6) {
+            if showIcon, let symbol {
+                Image(systemName: symbol).font(.system(size: 17, weight: .medium))
+                    .frame(width: 20).foregroundStyle(theme.action).accessibilityHidden(true)
             }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body.weight(.semibold)).foregroundStyle(W.ink)
+                if let detail { Text(detail).font(W.note).foregroundStyle(Wrist.secondary) }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            if marked {
+                Image(systemName: "checkmark.circle.fill").font(.system(size: 16))
+                    .foregroundStyle(TrainingTheme.mint).accessibilityLabel(completed ? "Completed" : "Selected")
+            } else if navigates || tally != nil {
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Wrist.secondary).accessibilityHidden(true)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .frame(minHeight: 46)
+        .background(selected ? TrainingTheme.lilac.opacity(0.22) : Wrist.tile, in: RoundedRectangle(cornerRadius: 17))
+        .contentShape(Rectangle()).accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var trailRow: some View {
+        HStack(spacing: W.space) {
+            Group {
+                if completed { Image(systemName: "checkmark.circle.fill").accessibilityLabel("Completed") }
+                else if let tally {
+                    let n = min(10, tally)
+                    TrainingMarks(values: (0..<n).map { $0 == n - 1 ? 1 : 0.75 })
+                        .frame(height: W.trace)
+                } else if let number {
+                    Text("\(number)").font(theme.heading(W.minor)).accessibilityLabel("Day \(number)")
+                } else if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
+            }.font(W.icon).frame(width: W.minor).foregroundStyle(completed ? theme.plate : theme.action)
             VStack(alignment: .leading, spacing: W.tight) {
-                Text(title).font(theme.id == .imprint ? .system(size: 16, weight: .semibold) : W.reading).foregroundStyle(W.ink)
+                Text(title).font(W.reading).foregroundStyle(W.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 if let detail {
                     Text(detail).font(W.note).foregroundStyle(W.detail)
@@ -178,25 +241,24 @@ struct IndexRow: View {
             Spacer(minLength: W.flush)
             if selected {
                 Image(systemName: "checkmark").foregroundStyle(theme.plate)
-            } else if tally != nil || theme.id == .imprint {
+            } else if tally != nil {
                 Image(systemName: "chevron.right").font(W.label).foregroundStyle(W.detail)
             }
         }.multilineTextAlignment(.leading).frame(minHeight: W.touch)
-            .padding(.vertical, theme.id == .imprint ? 3 : W.gap)
-            .padding(.horizontal, theme.id == .imprint ? 11 : 0)
-            .background(theme.id == .imprint ? Color(rgb: 0x21212E) : .clear, in: RoundedRectangle(cornerRadius: 19))
+            .padding(.vertical, W.gap)
             .contentShape(Rectangle()).accessibilityElement(children: .combine)
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
 struct WatchColumn<Content: View>: View {
+    @Environment(\.trainingTheme) private var theme
     @ViewBuilder let content: () -> Content
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: W.gap, content: content)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, W.inset).padding(.bottom, W.section)
+                .padding(.horizontal, theme.id == .imprint ? 6 : W.inset).padding(.bottom, W.section)
         }.buttonStyle(.plain)
     }
 }
@@ -233,6 +295,7 @@ struct ScaleTrack: View {
 
 struct WorkoutPages<Controls: View, Metrics: View, Details: View>: View {
     @Environment(\.isLuminanceReduced) private var dim
+    @Environment(\.trainingTheme) private var theme
     @State private var page = 1
     @ViewBuilder let controls: () -> Controls
     @ViewBuilder let metrics: () -> Metrics
@@ -240,7 +303,8 @@ struct WorkoutPages<Controls: View, Metrics: View, Details: View>: View {
 
     var body: some View {
         if dim {
-            metrics().padding(.horizontal, W.section).padding(.bottom, W.section)
+            metrics().padding(.horizontal, theme.id == .imprint ? Wrist.inset : W.section)
+                .padding(.bottom, theme.id == .imprint ? Wrist.bottom : W.section)
                 .ignoresSafeArea(.container, edges: .vertical).foregroundStyle(W.lowPower)
         } else {
             TabView(selection: $page) {

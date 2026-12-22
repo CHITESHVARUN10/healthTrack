@@ -5,8 +5,10 @@ import WatchTrackKit
 /// Launch with -watchSample live -reviewTheme imprint. Uses inert workout
 /// actions, so simulator reviews never create workouts or Health samples.
 enum WatchSample: String, CaseIterable, View {
+    case longLog = "long-log", longReady = "long-ready", longLive = "long-live"
     case home, days, free, restDay = "rest-day", modes, treadmillModes = "treadmill-modes"
     case logLarge = "log-large", restLarge = "rest-large", runLarge = "run-large", discard, reps
+    case legBrowser = "leg-browser", armBrowser = "arm-browser"
     case picker, muscles, search, empty, ready, manual, manualLive = "manual-live", live, first
     case liveDim = "live-dim", liveLarge = "live-large", controls, history, log, record, effort
     case rest, best, restDim = "rest-dim", strengthSummary = "strength-summary"
@@ -61,25 +63,32 @@ enum WatchSample: String, CaseIterable, View {
             NavigationStack {
                 CardioBrowser(modes: CardioMode.allCases.filter { self == .modes || $0.isIndoor }) { _ in }
             }
+        case .legBrowser, .armBrowser:
+            let day = SplitTemplates.days(for: .broSplit)[self == .legBrowser ? 2 : 0]
+            let plan = day.exerciseIDs.compactMap(ExerciseCatalog.definition)
+            ExerciseBrowser(title: day.title, plan: plan,
+                            dayMuscles: ExerciseCatalog.browseMuscles(title: day.title, configured: day.muscles, planned: plan),
+                            all: ExerciseCatalog.all, completed: [], select: { _ in }, end: {}, browsing: true)
         case .picker, .muscles, .search, .empty:
             let lifts = ExerciseCatalog.all
             ExerciseBrowser(title: "Push", plan: ["bench-press", "cable-fly", "tricep-pushdown"].compactMap(ExerciseCatalog.definition),
-                            all: lifts, completed: ["bench-press"],
+                            dayMuscles: [.chest, .shoulders, .triceps], all: lifts, completed: ["bench-press"],
                             select: { _ in }, end: {}, search: self == .search ? "Curl" : self == .empty ? "Xxy" : "",
                             muscles: self == .muscles)
-        case .log, .logLarge, .reps, .record, .discard:
+        case .longLog, .log, .logLarge, .reps, .record, .discard:
             LogFace(number: 3, unit: .kg, bests: .init(heaviestKg: self == .record ? 80 : 85),
-                    exercise: "Bench press", weight: 82.5, reps: 8, effort: self == .log ? 7 : nil, adjustingReps: self == .reps,
+                    exercise: self == .longLog ? "Single-arm tricep extension" : "Bench press",
+                    weight: self == .longLog ? 1234.75 : 82.5, reps: self == .longLog ? 100 : 8, effort: self == .log ? 7 : nil, adjustingReps: self == .reps,
                     save: { _, _, _ in }, discard: {}, confirm: self == .discard)
         case .effort:
             EffortFace(value: 7) { _ in }
-        case .controls: liftControls.padding(.horizontal, W.section).ignoresSafeArea(.container, edges: .vertical)
+        case .controls: liftControls.instrumentPage()
         case .history: historyView
-        case .ready, .manual, .manualLive, .live, .liveDim, .liveLarge, .first, .rest, .restLarge, .best, .restDim:
+        case .longReady, .longLive, .ready, .manual, .manualLive, .live, .liveDim, .liveLarge, .first, .rest, .restLarge, .best, .restDim:
             WorkoutPages { liftControls } metrics: { liftMetrics } details: { historyView }
         case .walk, .run, .runLarge, .treadmill, .treadmillWalk, .sprint, .recovery, .paused, .cardioDim, .gps:
             WorkoutPages { cardioButtons } metrics: { cardioMetrics } details: { laps }
-        case .cardioControls: cardioButtons.padding(.horizontal, W.section).ignoresSafeArea(.container, edges: .vertical)
+        case .cardioControls: cardioButtons.instrumentPage()
         case .intervals: laps
         case .strengthSummary, .runSummary, .treadmillSummary, .corrected:
             let lift = self == .strengthSummary
@@ -91,8 +100,7 @@ enum WatchSample: String, CaseIterable, View {
                 Vitals(heart: 136, energy: 325)
             }
         case .liftBest, .runBest:
-            BestPage(record: bestResult, unit: .kg).padding(.horizontal, W.section)
-                .padding(.bottom, W.section).ignoresSafeArea(.container, edges: .vertical)
+            BestPage(record: bestResult, unit: .kg).instrumentPage()
         case .correction: DistanceEntry(km: 4.95) { _ in }
         }
     }
@@ -111,11 +119,11 @@ enum WatchSample: String, CaseIterable, View {
         case .rest, .best, .restDim, .restLarge:
             RestFace(remaining: 72, total: 120, pulse: PulseLine(bpm: 126, profile: AthleteProfile(), peak: 148),
                      next: 4, records: self == .best ? 2 : 0, reps: 8, skip: {})
-        case .ready, .manual, .manualLive:
-            ReadyFace(exercise: self == .ready ? "Bench press" : "Leg press", number: 3, tracking: self == .ready,
+        case .longReady, .ready, .manual, .manualLive:
+            ReadyFace(exercise: self == .longReady ? "Single-arm tricep extension" : self == .ready ? "Bench press" : "Leg press", number: 3, tracking: self == .ready,
                       lifting: self == .manualLive, previous: "82.5 kg × 9", began: .now.addingTimeInterval(-23), action: {})
         default:
-            RepFace(exercise: "Barbell curl", number: 3,
+            RepFace(exercise: self == .longLive ? "Single-arm tricep extension" : "Barbell curl", number: 3,
                     pulse: self == .first ? PulseLine(bpm: nil, profile: AthleteProfile()) : pulse,
                     durations: self == .first ? [] : [1.6, 1.7, 1.6, 1.7, 1.8, 2.2, 2.3, 2.4], close: {})
         }
@@ -142,6 +150,9 @@ enum WatchSample: String, CaseIterable, View {
         }
     }
 }
+#Preview("Long exercise") { WatchSample.longReady }
+#Preview("Long live exercise") { WatchSample.longLive }
+#Preview("Large weight") { WatchSample.longLog }
 #Preview("Home") { WatchSample.home }
 #Preview("Days") { WatchSample.days }
 #Preview("Free") { WatchSample.free }

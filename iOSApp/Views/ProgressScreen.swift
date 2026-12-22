@@ -90,7 +90,7 @@ struct ProgressScreen: View {
                     }
                 }
             } label: {
-                ImprintEntry(title: muscle?.displayName ?? "All muscles", value: "Filter", note: day?.title ?? "")
+                ImprintEntry(title: muscle?.displayName ?? "All muscles", value: "Filter", note: day?.title ?? "", menu: true)
             }.buttonStyle(.plain)
         } else {
             AdaptiveRow {
@@ -198,7 +198,7 @@ private struct ExerciseLine: View {
         let weight = delta == 0 ? "Same load" : "\(delta > 0 ? "+" : "")\(WorkoutFormat.number(delta)) \(unit.rawValue)"
         if theme.id == .imprint {
             guard let grind else { return weight }
-            let effort = abs(grind) < 3 ? "similar effort" : "\(Int(abs(grind).rounded())) \(grind < 0 ? "less" : "more") grind"
+            let effort = abs(grind) < 3 ? "similar effort" : "Grind \(grind < 0 ? "−" : "+")\(Int(abs(grind).rounded())) pts"
             return weight + " · " + effort
         }
         guard let grind else { return weight + ", no comparable grind scores" }
@@ -376,7 +376,7 @@ struct TrendPlot: View {
                                 ForEach(CardioMode.allCases) { Text($0.displayName).tag($0) }
                             }
                         } label: {
-                            ImprintEntry(title: activity.wrappedValue.displayName, value: date)
+                            ImprintEntry(title: activity.wrappedValue.displayName, value: date, menu: true)
                         }.buttonStyle(.plain)
                     } else if title == "Weight" {
                         Text(date).printHint()
@@ -478,7 +478,7 @@ private struct CardioProgress: View {
                     Picker("Activity", selection: $mode) {
                         ForEach(CardioMode.allCases) { Text($0.displayName).tag($0) }
                     }
-                } label: { ImprintEntry(title: mode.displayName, value: "Activity") }.buttonStyle(.plain)
+                } label: { ImprintEntry(title: mode.displayName, value: "Activity", menu: true) }.buttonStyle(.plain)
                     .onAppear {
                         guard !selectedDefault else { return }
                         selectedDefault = true

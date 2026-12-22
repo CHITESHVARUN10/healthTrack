@@ -105,7 +105,7 @@ private struct WatchHome: View {
             guard let set = sets.max(by: { $0.unit.convert($0.weight, to: unit) < $1.unit.convert($1.weight, to: unit) }) else { return nil }
             let weight = WorkoutFormat.number(set.unit.convert(set.weight, to: unit))
             return TodayPlan.Previous(reps: set.reps, times: set.metrics?.repDurations ?? [],
-                                      detail: "\(sets.count) sets · \(weight) \(unit.rawValue)")
+                                      detail: "\(sets.count) \(sets.count == 1 ? "set" : "sets") · \(weight) \(unit.rawValue)")
         } : []
         let data = TodayPlan(title: day?.title, index: day.flatMap { d in split?.position(of: d) }, days: split?.days.count ?? 0,
                              isRest: day?.isRest ?? false, exercises: names, previous: previous,
@@ -319,46 +319,83 @@ private struct WatchPicker: View {
     @Environment(WatchAppModel.self) private var model
 
     var body: some View {
-        ExerciseBrowser(title: strength.dayTitle, plan: strength.plannedExercises,
+        ExerciseBrowser(title: strength.dayTitle, plan: strength.plannedExercises, dayMuscles: strength.dayMuscles,
                         all: model.queries.allExercises(), completed: strength.completedExerciseIDs,
                         select: strength.selectExercise, end: strength.endWorkout)
     }
 }
 
 struct ExerciseBrowser: View {
+    @Environment(\.trainingTheme) private var theme
     let title: String
     let plan: [ExerciseDefinition]
+    let dayMuscles: [MuscleGroup]
     let all: [ExerciseDefinition]
     let completed: [String]
     let select: (ExerciseDefinition) -> Void
     let end: () async -> Void
     @State var search = ""
     @State var muscles = false
+    @State var browsing = false
     @State private var ending = false
 
     var body: some View {
+        let query = theme.id == .imprint ? search.trimmingCharacters(in: .whitespacesAndNewlines) : search
         NavigationStack {
             WatchColumn {
-                if search.isEmpty {
+                if query.isEmpty {
                     rows(plan)
-                    Button { muscles = true } label: { IndexRow(title: "By muscle", symbol: "figure.strengthtraining.traditional") }
+                    if dayMuscles.isEmpty {
+                        allMuscles
+                    } else {
+                        Button { browsing = true } label: {
+                            IndexRow(title: "Browse exercises", symbol: "magnifyingglass", navigates: true)
+                        }
+                    }
                 } else {
-                    let matches = all.filter { $0.name.localizedStandardContains(search) || $0.muscle.displayName.localizedStandardContains(search) }
-                    if matches.isEmpty { Text("No matches. Try a lift or muscle name.").font(W.reading) }
+                    let matches = all.filter {
+                        theme.id == .imprint ? $0.matchesExerciseSearch(query) :
+                            $0.name.localizedStandardContains(search) || $0.muscle.displayName.localizedStandardContains(search)
+                    }
+                    if matches.isEmpty {
+                        if theme.id == .imprint {
+                            Text("No matches").font(W.title)
+                            Text("Try a lift, muscle or equipment.").font(W.note).foregroundStyle(Wrist.secondary)
+                        } else {
+                            Text("No matches. Try a lift or muscle name.").font(W.reading)
+                        }
+                    }
                     rows(matches)
                 }
-                if search.isEmpty {
+                if query.isEmpty {
                     Button { ending = true } label: {
                         ActionLine(title: "End workout", symbol: "stop.fill", destructive: true)
                     }
                 } else {
-                    Button("Clear search") { search = "" }.frame(minHeight: W.touch)
+                    if theme.id == .imprint {
+                        Button { search = "" } label: { WristKey(title: "Clear search") }
+                    } else {
+                        Button("Clear search") { search = "" }.frame(minHeight: W.touch)
+                    }
                 }
             }
             .navigationTitle(title)
             .searchable(text: $search, prompt: "Find a lift")
             .confirmationDialog("End workout?", isPresented: $ending, titleVisibility: .visible) {
                 Button("End workout", role: .destructive) { Task { await end() } }
+            }
+            .navigationDestination(isPresented: $browsing) {
+                let groups = Dictionary(grouping: all, by: \.muscle)
+                WatchColumn {
+                    allMuscles
+                    ForEach(dayMuscles) { muscle in
+                        if let options = groups[muscle] {
+                            Text(muscle.displayName).font(W.title).foregroundStyle(theme.action)
+                                .padding(.top, W.gap).accessibilityAddTraits(.isHeader)
+                            rows(options)
+                        }
+                    }
+                }.navigationTitle(title)
             }
             .navigationDestination(isPresented: $muscles) {
                 let groups = Dictionary(grouping: all, by: \.muscle)
@@ -377,11 +414,18 @@ struct ExerciseBrowser: View {
         }
     }
 
+    private var allMuscles: some View {
+        Button { muscles = true } label: {
+            IndexRow(title: dayMuscles.isEmpty ? "By muscle" : "All muscles",
+                     symbol: dayMuscles.isEmpty ? "figure.strengthtraining.traditional" : nil, navigates: true)
+        }
+    }
+
     private func rows(_ exercises: [ExerciseDefinition]) -> some View {
         ForEach(exercises) { exercise in
             Button { select(exercise) } label: {
                 IndexRow(title: exercise.name, detail: exercise.pattern.isTrackable ? nil : "Manual reps",
-                         symbol: "dumbbell.fill", completed: completed.contains(exercise.id))
+                         symbol: "dumbbell.fill", completed: completed.contains(exercise.id), isExercise: true)
             }
         }
     }

@@ -23,6 +23,7 @@ final class StrengthWorkoutController: NSObject {
     private(set) var startedAt: Date?
     private(set) var heartRate: Double?
     private(set) var activeEnergy: Double?
+    private(set) var dayMuscles: [MuscleGroup] = []
     private(set) var plannedExercises: [ExerciseDefinition] = []
     private(set) var completedExerciseIDs: [String] = []
     private(set) var currentExercise: ExerciseDefinition?
@@ -105,6 +106,9 @@ final class StrengthWorkoutController: NSObject {
         let title = day?.title ?? "Free session"
         dayTitle = title
         plannedExercises = (day?.exerciseIDs ?? []).compactMap(queries.exercise(id:))
+        dayMuscles = day.map {
+            ExerciseCatalog.browseMuscles(title: $0.title, configured: $0.muscles, planned: plannedExercises)
+        } ?? []
         completedExerciseIDs = []
         heartSamples = []
         summary = nil
@@ -153,6 +157,7 @@ final class StrengthWorkoutController: NSObject {
     private struct ResumeState: Codable {
         var sessionID: UUID
         var plannedExerciseIDs: [String]
+        var dayMuscles: [MuscleGroup]?
         var completedExerciseIDs: [String]
         var currentExerciseID: String?
         var phase: LivePhase
@@ -173,7 +178,7 @@ final class StrengthWorkoutController: NSObject {
     private func saveResumeState() {
         guard isActive, let session else { return }
         let state = ResumeState(sessionID: session.id, plannedExerciseIDs: plannedExercises.map(\.id),
-                                completedExerciseIDs: completedExerciseIDs, currentExerciseID: currentExercise?.id,
+                                dayMuscles: dayMuscles, completedExerciseIDs: completedExerciseIDs, currentExerciseID: currentExercise?.id,
                                 phase: phase, setStartedAt: setStartedAt, liveRepCount: liveReps.count, restEndsAt: restEndsAt,
                                 pending: pending, pendingStart: pendingTimes?.start, pendingEnd: pendingTimes?.end,
                                 pendingReason: pendingTimes?.reason, pendingMetrics: pendingTimes?.metrics,
@@ -226,6 +231,15 @@ final class StrengthWorkoutController: NSObject {
         dayTitle = stored.dayTitle
         startedAt = stored.startedAt
         plannedExercises = state.plannedExerciseIDs.compactMap(queries.exercise(id:))
+        if let saved = state.dayMuscles {
+            dayMuscles = saved
+        } else if stored.splitID != nil {
+            let day = queries.activeSplit()?.day(for: stored)
+            dayMuscles = ExerciseCatalog.browseMuscles(title: stored.dayTitle, configured: day?.muscles ?? [],
+                                                      planned: plannedExercises)
+        } else {
+            dayMuscles = []
+        }
         completedExerciseIDs = state.completedExerciseIDs
         heartSamples = []
         summary = nil
@@ -696,6 +710,7 @@ final class StrengthWorkoutController: NSObject {
                             exerciseName: currentExercise?.name, setNumber: setNumber, liveReps: liveReps.count, pending: pending,
                             loggedSets: loggedSets, restEndsAt: restEndsAt, plannedExerciseIDs: plannedExercises.map(\.id),
                             completedExerciseIDs: completedExerciseIDs)
+        snap.dayMuscles = dayMuscles
         if !liveReps.isEmpty { snap.repDurations = liveReps.map(\.duration) }
         snap.lastSetRecords = newRecords.isEmpty ? nil : newRecords.map(\.kind)
         return snap

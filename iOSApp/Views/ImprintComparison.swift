@@ -49,6 +49,8 @@ struct ImprintComparison: View {
     let name: String
     let pair: TimedSetPair
     @State private var selected: Int?
+    @Environment(\.colorScheme) private var mode
+    private var latestInk: Color { mode == .dark ? TrainingTheme.cyan : TrainingTheme.iris }
 
     var body: some View {
         let before = pair.previous.metrics?.repDurations ?? []
@@ -76,10 +78,10 @@ struct ImprintComparison: View {
                             VStack(spacing: 7) {
                                 HStack(alignment: .bottom, spacing: 2) {
                                     Capsule().fill(TrainingTheme.lilac).frame(width: 7, height: 65 * before[i] / maximum)
-                                    Capsule().fill(TrainingTheme.iris).frame(width: 7, height: 65 * after[i] / maximum)
+                                    Capsule().fill(latestInk).frame(width: 7, height: 65 * after[i] / maximum)
                                 }.frame(height: 66, alignment: .bottom)
                                 Text("\(i + 1)").font(.imprint(13))
-                            }.frame(width: 32, height: 110).background(selected == i ? Color.printTile : .clear, in: Capsule())
+                            }.frame(width: 44, height: 110).contentShape(Rectangle()).background(selected == i ? Color.printTile : .clear, in: Capsule())
                         }.buttonStyle(.plain)
                             .accessibilityLabel("Compare rep \(i + 1)")
                             .accessibilityValue("\(WorkoutFormat.number(before[i])) seconds then, \(WorkoutFormat.number(after[i])) seconds now")
@@ -90,7 +92,7 @@ struct ImprintComparison: View {
             HStack(spacing: 8) {
                 Circle().fill(TrainingTheme.lilac).frame(width: 10, height: 10)
                 Text("Previous")
-                Circle().fill(TrainingTheme.iris).frame(width: 10, height: 10).padding(.leading, 8)
+                Circle().fill(latestInk).frame(width: 10, height: 10).padding(.leading, 8)
                 Text("Latest")
             }.font(.imprint(14)).foregroundStyle(Color.printMuted).frame(maxWidth: .infinity)
             if selected != nil {

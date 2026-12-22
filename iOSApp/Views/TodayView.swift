@@ -11,6 +11,7 @@ struct TodayView: View {
     @Query(filter: #Predicate<TrainingSplit> { $0.isActive }) private var splits: [TrainingSplit]
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
     @Binding var setup: Bool
+    @Environment(\.dynamicTypeSize) private var type
     @State private var selected: UUID?
     @State private var choice: String?
     @State private var starting = false
@@ -38,36 +39,36 @@ struct TodayView: View {
             } else {
                 LogPage {
                     if theme.id == .imprint, let day, let split, !day.isRest, !day.exerciseIDs.isEmpty {
-                        let lifts = day.exerciseIDs.compactMap { id -> ImprintPlan.Lift? in
+                        let lifts = day.exerciseIDs.compactMap { id -> PlannedLift? in
                             guard let exercise = model.queries.exercise(id: id) else { return nil }
                             let sets = sessions.lazy.filter(\.isFinished).flatMap(\.entries)
                                 .first { $0.exerciseID == id && !$0.sets.isEmpty }?.orderedSets ?? []
-                            return ImprintPlan.Lift(exercise: exercise, sets: sets)
+                            return PlannedLift(exercise: exercise, sets: sets)
                         }
                         let first = lifts.first { $0.id == choice }?.exercise ?? lifts.first?.exercise
-                        ImprintPlan(day: day, lifts: lifts, unit: model.profile.unit, choice: $choice)
-                        AdaptiveRow {
-                            if day.id == suggested?.id {
-                                Button(starting ? "Opening watch…" : "Start on Watch", systemImage: "applewatch") {
-                                    starting = true
-                                    Task { await live.startOnWatch(firstLift: first?.id); starting = false }
-                                }.buttonStyle(LiftButton()).disabled(starting)
-                            } else {
-                                Text("Choose this day on your watch to start it there.").printHint()
+                        ImprintPlan(day: day, lifts: lifts, unit: model.profile.unit, choice: $choice) {
+                            AdaptiveRow {
+                                if day.id == suggested?.id {
+                                    Button(starting ? "Opening watch…" : "Start on Watch", systemImage: "applewatch") {
+                                        starting = true
+                                        Task { await live.startOnWatch(firstLift: first?.id); starting = false }
+                                    }.buttonStyle(LiftButton()).disabled(starting)
+                                } else {
+                                    Text("Choose this day on your watch to start it there.").printHint()
+                                }
+                                if type.isAccessibilitySize {
+                                    cardioButton
+                                } else {
+                                    Button { showCardio = true } label: {
+                                        Image(systemName: "figure.run").font(.title2).frame(width: 58, height: 58)
+                                            .background(Color.printTile, in: Circle())
+                                    }.accessibilityLabel("Cardio")
+                                }
                             }
-                            Button { showCardio = true } label: {
-                                Image(systemName: "figure.run").font(.title2).frame(width: 58, height: 58)
-                                    .background(Color.printTile, in: Circle())
-                            }.accessibilityLabel("Cardio")
-                        }
-                        Button("Log on iPhone", systemImage: "iphone") {
-                            _ = model.startPhoneSession(day)
-                            selected = nil
-                        }.buttonStyle(LiftButton(secondary: true))
-                        if let first {
-                            NavigationLink { ExerciseDetail(exercise: first) } label: {
-                                ImprintEntry(title: first.name, value: "Progress")
-                            }.buttonStyle(.plain)
+                            Button("Log on iPhone", systemImage: "iphone") {
+                                _ = model.startPhoneSession(day)
+                                selected = nil
+                            }.buttonStyle(LiftButton(secondary: true))
                         }
                         RotationStrip(split: split)
                         TrainingWeek(sessions: sessions, split: split, today: suggested ?? day, selected: $selected)
@@ -211,6 +212,7 @@ struct WorkoutChoices: View {
     @Environment(PhoneAppModel.self) private var model
     let ids: [String]
     let completed: [String]
+    var dayMuscles: [MuscleGroup]
     var mirrored = false
     let choose: (ExerciseDefinition) -> Void
     @State private var browsing = false
@@ -224,7 +226,6 @@ struct WorkoutChoices: View {
                     Button { choose(exercise) } label: {
                         if theme.id == .imprint {
                             ImprintEntry(title: exercise.name, value: completed.contains(id) ? "Completed" : "", petals: 8)
-                            ImprintRule()
                         } else {
                             HStack {
                                 Text(exercise.name).font(.headline)
@@ -234,11 +235,14 @@ struct WorkoutChoices: View {
                             }.frame(minHeight: 46).contentShape(Rectangle())
                         }
                     }
+                    if theme.id == .imprint { ImprintRule() }
                 }
             }
-            Button("Browse all exercises") { browsing = true }.buttonStyle(LiftButton(secondary: true))
+            Button(dayMuscles.isEmpty ? "Browse all exercises" : "Browse exercises") { browsing = true }.buttonStyle(LiftButton(secondary: true))
         }
-        .sheet(isPresented: $browsing) { ExerciseChooser(allowCreation: !mirrored, choose: choose) }
+        .sheet(isPresented: $browsing) {
+            ExerciseChooser(dayMuscles: dayMuscles, allowCreation: !mirrored, choose: choose)
+        }
     }
 }
 
@@ -253,9 +257,8 @@ struct ManualWorkout: View {
     @State private var timerStart: Date?
     @State private var appliedInitialLift = false
 
-    private var planned: [String] {
-        guard let split = model.queries.activeSplit(), split.id == session.splitID else { return [] }
-        return split.day(for: session)?.exerciseIDs ?? []
+    private var plannedDay: SplitDay? {
+        model.queries.activeSplit()?.day(for: session)
     }
 
     var body: some View {
@@ -292,13 +295,20 @@ struct ManualWorkout: View {
                 }
             } else {
                 let logged = session.orderedEntries.map(\.exerciseID)
-                WorkoutChoices(ids: planned + logged.filter { !planned.contains($0) }, completed: logged) { exercise = $0 }
+                let day = plannedDay
+                let planned = day?.exerciseIDs ?? []
+                let groups = day.map {
+                    ExerciseCatalog.browseMuscles(title: $0.title, configured: $0.muscles,
+                                                  planned: planned.compactMap(model.queries.exercise(id:)))
+                } ?? []
+                WorkoutChoices(ids: planned + logged.filter { !planned.contains($0) }, completed: logged,
+                               dayMuscles: groups) { exercise = $0 }
             }
             Button(session.entries.isEmpty ? "Discard workout" : "End workout", role: .destructive) { confirm = true }
                 .buttonStyle(.bordered).controlSize(.large)
         }
         .onAppear {
-            if !appliedInitialLift, let initialID, planned.contains(initialID) {
+            if !appliedInitialLift, let initialID, plannedDay?.exerciseIDs.contains(initialID) == true {
                 appliedInitialLift = true
                 exercise = model.queries.exercise(id: initialID)
             }

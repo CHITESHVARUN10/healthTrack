@@ -68,6 +68,7 @@ struct WatchSet: View {
 }
 
 struct LiftControls: View {
+    @Environment(\.trainingTheme) private var theme
     let lifting: Bool
     let resting: Bool
     let start: () -> Void
@@ -76,7 +77,7 @@ struct LiftControls: View {
     let finish: () -> Void
     let end: () async -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: W.tight) {
+        VStack(alignment: .leading, spacing: theme.id == .imprint ? 5 : W.tight) {
             IndexLine("Controls")
             Spacer(minLength: W.flush)
             Button(action: lifting ? close : resting ? skip : start) {
@@ -85,12 +86,16 @@ struct LiftControls: View {
             }.handGestureShortcut(.primaryAction)
             if !lifting {
                 Button(action: finish) {
-                    HStack(spacing: W.gap) {
-                        Text("Finish exercise").fitLine()
-                        Spacer(minLength: W.flush)
-                        Image(systemName: "checkmark").font(W.title)
-                            .frame(width: W.touch, height: W.touch).background(W.surface, in: Circle())
-                    }.contentShape(Rectangle())
+                    if theme.id == .imprint {
+                        WristKey(title: "Finish exercise")
+                    } else {
+                        HStack(spacing: W.gap) {
+                            Text("Finish exercise").fitLine()
+                            Spacer(minLength: W.flush)
+                            Image(systemName: "checkmark").font(W.title)
+                                .frame(width: W.touch, height: W.touch).background(W.surface, in: Circle())
+                        }.contentShape(Rectangle())
+                    }
                 }
             }
             EndWorkout(losesSet: lifting, end: end)
@@ -115,7 +120,8 @@ struct RepFace: View {
             VStack(spacing: 0) {
                 if theme.id == .imprint {
                     WristPulse(pulse: pulse)
-                    Text(exercise).fitLine(.system(size: 19, weight: .semibold)).tracking(-0.6)
+                    Text(exercise).font(Wrist.heading).lineLimit(2).minimumScaleFactor(0.72)
+                        .multilineTextAlignment(.center).padding(.horizontal, 4)
                         .accessibilityLabel("\(exercise), set \(number)")
                     if count == 0 {
                         Spacer()
@@ -179,21 +185,19 @@ struct ReadyFace: View {
             VStack(spacing: W.tight) {
                 IndexLine("Set \(number)")
                 Spacer(minLength: 0)
-                Text(exercise).fitLine(.system(size: 18, weight: .semibold))
+                Text(exercise).font(Wrist.heading).lineLimit(2).minimumScaleFactor(0.72)
+                    .multilineTextAlignment(.center).padding(.horizontal, 4)
                 if lifting {
-                    Text(began, style: .timer).font(.imprint(42, .heavy)).multilineTextAlignment(.center)
-                    Text("Manual timing").fitLine(W.note).foregroundStyle(W.detail)
+                    Text(began, style: .timer).fitLine(.imprint(42, .heavy)).monospacedDigit().multilineTextAlignment(.center)
+                    Text("Enter reps after set").fitLine(W.note).foregroundStyle(Wrist.secondary)
                 } else {
                     if let previous {
-                        let parts = previous.split(separator: " ", maxSplits: 1)
-                        Text(parts.first ?? "").fitLine(.imprint(44, .heavy)).tracking(-1.8)
-                        if parts.count == 2 {
-                            Text(String(parts[1]).replacingOccurrences(of: " × ", with: " · last time × "))
-                                .fitLine(W.note).foregroundStyle(W.detail)
-                        }
+                        Text(number > 1 ? "Last set" : "Last workout").fitLine(W.note).foregroundStyle(Wrist.secondary)
+                        Text(previous).fitLine(.imprint(29, .heavy)).tracking(-0.8)
+                            .monospacedDigit().padding(.horizontal, 2)
                     }
                     Text(tracking ? unilateral ? "Lift with your watch arm" : "Lift to start" : "Count your reps")
-                        .fitLine(W.note).foregroundStyle(W.detail)
+                        .fitLine(W.note).foregroundStyle(TrainingTheme.lilac)
                 }
                 Spacer(minLength: 0)
                 Button(action: action) {
@@ -252,19 +256,27 @@ struct RestFace: View {
         if !dim && theme.id == .imprint {
             VStack(spacing: 0) {
                 WristPulse(pulse: pulse)
-                Text("Set \(max(1, next - 1)) saved" + (records > 0 ? " · New best" : ""))
-                    .fitLine(.system(size: 18, weight: .semibold))
+                if records > 0 {
+                    Label("New best", systemImage: "trophy.fill").fitLine(Wrist.heading)
+                        .foregroundStyle(TrainingTheme.mint)
+                } else {
+                    Text("Set \(max(1, next - 1)) saved").fitLine(Wrist.heading)
+                }
                 GeometryReader { proxy in
                     let side = min(proxy.size.width, proxy.size.height)
                     ZStack {
                         RestRipple(fraction: remaining / max(1, total), reps: reps).scaleEffect(1.07)
-                        VStack(spacing: 0) {
-                            Text(WorkoutFormat.time(ceil(remaining))).fitLine(.imprint(side * 0.168, .heavy)).tracking(-1)
-                            Text("rest left").font(.system(size: min(12, side * 0.085)))
-                        }.frame(width: side * 0.5)
+                        VStack(spacing: -2) {
+                            Text(WorkoutFormat.time(ceil(remaining)))
+                                .fitLine(.imprint(side * 0.205, .heavy)).monospacedDigit().tracking(-0.7)
+                            Text("Rest").font(.system(size: min(13, max(10, side * 0.1)), weight: .medium))
+                                .foregroundStyle(Wrist.secondary)
+                        }.frame(width: side * 0.49)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("\(Int(max(0, ceil(remaining)))) seconds of rest remaining")
                     }
                 }
-                Button(action: skip) { ActionLine(title: "Next set", symbol: "forward.end.fill") }
+                Button(action: skip) { ActionLine(title: "Skip rest", symbol: "forward.end.fill") }
                     .buttonStyle(.plain).handGestureShortcut(.primaryAction).accessibilityLabel("Skip rest")
             }
         } else if !dim {
@@ -326,7 +338,8 @@ struct SetHistory: View {
     @ViewBuilder private func rows(_ label: String, _ sets: [String]) -> some View {
         if !sets.isEmpty {
             VStack(alignment: .leading, spacing: W.tight) {
-                Text(label).font(W.note).foregroundStyle(theme.action)
+                Text(label).font(W.note).foregroundStyle(theme.action).accessibilityAddTraits(.isHeader)
+                    .padding(.top, theme.id == .imprint ? 5 : 0)
                 ForEach(sets.indices, id: \.self) { i in
                     MetricLine(name: "Set \(i + 1)", value: sets[i])
                 }

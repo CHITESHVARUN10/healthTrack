@@ -21,7 +21,11 @@ enum DemoData {
         if Review.isOneOf("liveRest", "liveSet", "choose") {
             snapshot.pending = nil
             snapshot.phase = Review.isOneOf("liveRest") ? .resting : Review.isOneOf("liveSet") ? .lifting : .choosingExercise
-            snapshot.plannedExerciseIDs = SplitTemplates.days(for: .broSplit).first?.exerciseIDs ?? []
+            let day = SplitTemplates.days(for: .broSplit)[Review.isOneOf("legDay") ? 2 : 0]
+            snapshot.dayTitle = day.title
+            snapshot.plannedExerciseIDs = day.exerciseIDs
+            snapshot.dayMuscles = ExerciseCatalog.browseMuscles(title: day.title, configured: day.muscles,
+                                                               planned: day.exerciseIDs.compactMap(ExerciseCatalog.definition))
             if snapshot.phase == .resting {
                 snapshot.restEndsAt = .now.addingTimeInterval(90)
                 snapshot.lastSetRecords = [.heaviestWeight, .bestEstimatedMax]

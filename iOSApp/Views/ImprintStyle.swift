@@ -8,7 +8,7 @@ extension Color {
         })
     }
 
-    static let printMuted = imprint(0x646784, 0xB8B9D5)
+    static let printMuted = imprint(0x565A78, 0xC4C5E2)
     static let printLine = imprint(0xDCDEEE, 0x353656)
     static let printTile = imprint(0xE8EAFA, 0x252545)
     static let printPaper = imprint(0xFFFFFF, 0x202038)
@@ -58,23 +58,27 @@ extension View {
 struct ImprintTabs: View {
     let names: [String]
     @Binding var selection: Int
+    @Environment(\.colorScheme) private var mode
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
-        HStack(spacing: 4) {
+        let selectedInk = mode == .dark ? TrainingTheme.midnight : Color.printAccent
+        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+        layout {
             ForEach(names.indices, id: \.self) { i in
                 let active = i == selection
                 Button { selection = i } label: {
                     Text(names[i]).font(.imprint(15, .bold)).tracking(-0.34)
                         .lineLimit(2).minimumScaleFactor(0.72)
-                        .foregroundStyle(active ? Color.printAccent : .printMuted)
-                        .frame(maxWidth: .infinity, minHeight: 38)
+                        .foregroundStyle(active ? selectedInk : .printMuted)
+                        .padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 44)
                         .background {
-                            if active { Capsule().fill(Color.printPaper).shadow(color: .black.opacity(0.06), radius: 3, y: 2) }
+                            if active { Capsule().fill(mode == .dark ? TrainingTheme.lilac : Color.printPaper).shadow(color: .black.opacity(0.06), radius: 3, y: 2) }
                         }
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
             }
-        }.padding(4).background(Color.printTile, in: Capsule())
+        }.padding(3).background(Color.printTile, in: RoundedRectangle(cornerRadius: 25))
     }
 }
 
@@ -86,26 +90,31 @@ struct ImprintEntry: View {
     var times: [Double] = []
     var icon: String?
     var arrow = true
+    var menu = false
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
-        AdaptiveRow {
+        HStack(spacing: 10) {
             if let petals {
                 ImprintBloom(count: petals, durations: times).frame(width: 42, height: 42)
             } else if let icon {
                 Image(systemName: icon).font(.system(size: 26)).foregroundStyle(Color.printAccent).frame(width: 42)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.imprint(16, .bold)).tracking(-0.4).foregroundStyle(Color.printText)
-                if !note.isEmpty {
-                    Text(note).font(.imprint(14, .medium)).tracking(-0.2).foregroundStyle(Color.printMuted)
+            AdaptiveRow {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.imprint(16, .bold)).tracking(-0.4).foregroundStyle(Color.printText)
+                    if !note.isEmpty {
+                        Text(note).font(.imprint(14, .medium)).tracking(-0.2).foregroundStyle(Color.printMuted)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
+                if !value.isEmpty {
+                    Text(value).font(.imprint(15, .bold)).monospacedDigit().tracking(-0.3).foregroundStyle(Color.printAccent)
+                        .multilineTextAlignment(type.isAccessibilitySize ? .leading : .trailing)
+                        .minimumScaleFactor(0.85).layoutPriority(1)
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
-            if !value.isEmpty {
-                Text(value).font(.imprint(15)).tracking(-0.3).foregroundStyle(Color.printAccent)
-                    .multilineTextAlignment(.trailing).minimumScaleFactor(0.8)
             }
             if arrow {
-                Image(systemName: "chevron.right").font(.system(size: 12, weight: .medium))
+                Image(systemName: menu ? "chevron.down" : "chevron.right").font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Color.printMuted).accessibilityHidden(true)
             }
         }.padding(.vertical, 12).frame(minHeight: note.isEmpty ? 51 : 66)
@@ -123,7 +132,7 @@ struct ImprintNumber: View {
     var size: CGFloat = 57
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Text(value).font(.imprint(size, .heavy)).tracking(-size * 0.056)
+            Text(value).font(.imprint(size, .heavy)).monospacedDigit().tracking(-size * 0.046)
             Text(unit).font(.imprint(23)).tracking(-0.9).foregroundStyle(Color.printMuted)
         }.lineLimit(1).minimumScaleFactor(0.48).accessibilityElement(children: .combine)
     }

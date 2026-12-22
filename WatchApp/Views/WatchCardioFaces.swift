@@ -32,23 +32,26 @@ struct CardioFace: View {
             VStack(spacing: 0) {
                 WristPulse(pulse: pulse)
                 Text(paused || waitingForGPS || mode == .sprintIntervals ? state : mode.displayName)
-                    .fitLine(.system(size: 18, weight: .semibold))
+                    .fitLine(Wrist.heading).foregroundStyle(paused || waitingForGPS ? TrainingTheme.gold : TrainingTheme.lilac)
+                    .padding(.horizontal, 4)
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(WorkoutFormat.number(distance / 1000)).fitLine(.imprint(43, .heavy)).tracking(-1.8)
-                    Text("km").font(W.title).foregroundStyle(W.detail)
-                }
-                Text((pace.map { "\(WorkoutFormat.time($0)) /km" } ?? "– /km") + " · " + WorkoutFormat.time(elapsed))
-                    .fitLine(W.note).foregroundStyle(W.detail)
-                PaceWaves(pace: pace).padding(.horizontal, -W.section).padding(.bottom, 5)
+                    Text(WorkoutFormat.number(distance / 1000))
+                        .fitLine(.imprint(Wrist.compact ? 33 : 43, .heavy)).tracking(-1.4).monospacedDigit()
+                    Text("km").font(W.title).foregroundStyle(Wrist.secondary)
+                }.accessibilityElement(children: .combine)
+                    .accessibilityLabel("Distance \(WorkoutFormat.number(distance / 1000)) kilometres")
                 HStack(spacing: 6) {
-                    Button(action: toggle) {
-                        Text(paused ? "Resume" : "Pause").fitLine(W.title).foregroundStyle(TrainingTheme.midnight)
-                            .frame(maxWidth: .infinity, minHeight: 44).background(TrainingTheme.lilac, in: Capsule())
-                    }
+                    Text(pace.map { "\(WorkoutFormat.time($0)) /km" } ?? "– /km")
+                        .accessibilityLabel(pace.map { "Pace \(WorkoutFormat.time($0)) per kilometre" } ?? "Pace unavailable")
+                    Circle().fill(Wrist.secondary).frame(width: 3, height: 3)
+                    Text(WorkoutFormat.time(elapsed)).accessibilityLabel("Elapsed \(WorkoutFormat.time(elapsed))")
+                }.glance(W.note).monospacedDigit().foregroundStyle(W.ink)
+                PaceWaves(pace: pace).padding(.horizontal, -Wrist.inset).padding(.bottom, 4)
+                HStack(spacing: 6) {
+                    Button(action: toggle) { WristKey(title: paused ? "Resume" : "Pause", primary: true) }
                     Button { confirmEnd = true } label: {
-                        Text(ending ? "Ending…" : "End").fitLine(W.title).frame(maxWidth: .infinity, minHeight: 44)
-                            .background(Color(rgb: 0x272733), in: Capsule())
-                    }
+                        WristKey(title: ending ? "Ending…" : "End")
+                    }.accessibilityLabel("End workout")
                 }.buttonStyle(.plain).disabled(ending)
                 .confirmationDialog("End workout?", isPresented: $confirmEnd, titleVisibility: .visible) {
                     Button("End workout", role: .destructive) {
@@ -117,6 +120,7 @@ struct IntervalList: View {
                 MetricLine(name: "Distance", value: "\(Int(sprint.distanceMeters)) m")
                 MetricLine(name: "Peak", value: "\(WorkoutFormat.number(sprint.peakSpeed * 3.6, digits: 1)) km/h")
             }.accessibilityElement(children: .combine)
+                .padding(.vertical, theme.id == .imprint ? 5 : 0)
         }
     }
 }

@@ -72,14 +72,14 @@ struct SettingsView: View {
                     Picker("Weight", selection: binding(\.unit)) {
                         ForEach(WeightUnit.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
-                } label: { ImprintEntry(title: "Weight unit", value: model.profile.unit.rawValue) }
+                } label: { ImprintEntry(title: "Weight unit", value: model.profile.unit.rawValue, menu: true) }
                 ImprintRule()
                 Menu {
                     Picker("Tape measurements", selection: binding(\.lengthUnit)) {
                         Text("Centimetres").tag(LengthUnit.cm)
                         Text("Inches").tag(LengthUnit.inch)
                     }
-                } label: { ImprintEntry(title: "Tape measurements", value: model.profile.lengthUnit.symbol) }
+                } label: { ImprintEntry(title: "Tape measurements", value: model.profile.lengthUnit.symbol, menu: true) }
                 ImprintRule()
                 Button { setup = true } label: {
                     ImprintEntry(title: "Training split", value: model.queries.activeSplit() == nil ? "Set up" : "Edit")

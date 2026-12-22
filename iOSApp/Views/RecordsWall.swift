@@ -81,7 +81,11 @@ struct RecordsWall: View {
                                                                             set: { showingCardio = $0 == 1 }))
                 if let hero = subjects.max(by: { $0.achievedAt < $1.achievedAt }) {
                     NavigationLink { SubjectRecords(id: hero.subjectID, name: hero.subjectName) } label: {
-                        RecordPrint(row: hero, size: 184)
+                        VStack(spacing: 3) {
+                            RecordPrint(row: hero, size: 166)
+                            Text(hero.subjectName).font(.imprint(21, .bold)).tracking(-0.5)
+                            Text(hero.kind.displayName).printHint()
+                        }.multilineTextAlignment(.center)
                     }.buttonStyle(.plain).accessibilityLabel(hero.subjectName + ", " + hero.label(hero.value, in: model.profile.unit))
                 }
             } else {
@@ -362,7 +366,7 @@ private struct RecordPrint: View {
             VStack(spacing: 0) {
                 Text(value.first ?? "").font(.imprint(size * 0.116, .heavy)).tracking(-1)
                 if value.count > 1 { Text(value[1]).font(.imprint(14)).foregroundStyle(Color.printMuted) }
-            }.lineLimit(1).minimumScaleFactor(0.45).frame(width: size * 0.33)
+            }.lineLimit(1).minimumScaleFactor(0.45).frame(width: size * 0.33, height: size * 0.33)
         }.frame(height: size).frame(maxWidth: .infinity)
     }
 }

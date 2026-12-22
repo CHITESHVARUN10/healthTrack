@@ -66,6 +66,9 @@ public struct LiveSnapshot: Codable, Hashable, Sendable {
     public var loggedSets: [LoggedSetSummary]
     public var restEndsAt: Date?
     public var plannedExerciseIDs: [String]
+    /// Original day groups, independent of extra exercises picked mid-workout.
+    /// Empty for free sessions and absent on older watches.
+    public var dayMuscles: [MuscleGroup]?
     public var completedExerciseIDs: [String]
     /// Personal records the last saved set beat (empty when none).
     public var lastSetRecords: [RecordKind]?

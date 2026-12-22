@@ -10,6 +10,17 @@ public struct ExerciseDefinition: Codable, Hashable, Sendable, Identifiable {
     /// True when the exercise is done one arm at a time. The watch only sees the arm it is worn on.
     public var unilateral: Bool
 
+    /// Accept partial words in any order, including dictated punctuation.
+    /// For example, “curl cable” and “cable bicep” can include equipment or muscle.
+    public func matchesExerciseSearch(_ query: String) -> Bool {
+        let terms = query.split { !$0.isLetter && !$0.isNumber }
+        guard !terms.isEmpty else { return query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let fields = [name, muscle.displayName, equipment.rawValue]
+        return terms.allSatisfy { term in
+            fields.contains { $0.localizedStandardContains(String(term)) }
+        }
+    }
+
     public init(id: String, name: String, muscle: MuscleGroup, equipment: Equipment, pattern: MotionPattern, unilateral: Bool = false) {
         self.id = id
         self.name = name
@@ -95,6 +106,25 @@ public enum ExerciseCatalog {
     private static let byID: [String: ExerciseDefinition] = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
 
     public static func definition(for id: String) -> ExerciseDefinition? { byID[id] }
+
+    /// Use the selected split day, including custom lifts and groups with no planned lifts.
+    /// Broader day names also cover older splits that omitted glutes or forearms.
+    public static func browseMuscles(title: String, configured: [MuscleGroup],
+                                     planned: [ExerciseDefinition]) -> [MuscleGroup] {
+        var groups = Set(configured)
+        groups.formUnion(planned.map(\.muscle))
+        let words = Set(title.lowercased().split { !$0.isLetter }.map(String.init))
+        func includes(_ region: String) -> Bool {
+            words.contains(region + "s") || words == [region] || (words.contains(region) && words.contains("day"))
+        }
+        if includes("leg") || words == ["lower"] || words.isSuperset(of: ["lower", "body"]) {
+            groups.formUnion([.quads, .hamstrings, .glutes, .calves])
+        }
+        if includes("arm") {
+            groups.formUnion([.biceps, .triceps, .forearms])
+        }
+        return MuscleGroup.allCases.filter(groups.contains)
+    }
 
     public static func exercises(for muscle: MuscleGroup) -> [ExerciseDefinition] {
         all.filter { $0.muscle == muscle }

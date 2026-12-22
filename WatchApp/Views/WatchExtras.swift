@@ -14,7 +14,7 @@ struct CrownScale: View {
     var body: some View {
         VStack(alignment: .leading, spacing: W.tight) {
             HStack(alignment: .firstTextBaseline, spacing: W.gap) {
-                Text(WorkoutFormat.number(value)).font(theme.figure(W.dial)).lineLimit(1)
+                Text(WorkoutFormat.number(value)).font(theme.figure(W.dial)).monospacedDigit().lineLimit(1)
                     .minimumScaleFactor(W.figureScale)
                 Text(unit).fitLine(W.title).foregroundStyle(W.detail)
                 Spacer(minLength: W.flush)
@@ -75,30 +75,52 @@ struct LogFace: View {
     }
 
     private func stepper(_ value: Binding<Double>, unit: String, step: Double, limit: Double, isReps: Bool) -> some View {
-        HStack(spacing: 1) {
-            Button { adjustingReps = isReps; value.wrappedValue = max(0, value.wrappedValue - step) } label: {
-                Image(systemName: "minus").frame(width: 44, height: 44).background(Color(rgb: 0x272733), in: Circle())
-            }.accessibilityLabel("Decrease " + unit)
+        let active = adjustingReps == isReps
+        let amount = WorkoutFormat.number(value.wrappedValue)
+        let field = isReps ? "reps" : "weight"
+        func adjust(_ offset: Double) {
+            adjustingReps = isReps
+            crown = true
+            value.wrappedValue = min(limit, max(0, value.wrappedValue + offset))
+        }
+        return HStack(spacing: 0) {
+            Button { adjust(-step) } label: {
+                Image(systemName: "minus").frame(width: W.touch, height: W.touch).contentShape(Rectangle())
+            }.accessibilityLabel("Decrease " + field).disabled(value.wrappedValue <= 0)
             Button { adjustingReps = isReps; crown = true } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(WorkoutFormat.number(value.wrappedValue)).font(.system(size: 24, weight: .semibold))
-                    Text(unit).font(.system(size: 14))
-                }.lineLimit(1).minimumScaleFactor(0.52).frame(maxWidth: .infinity, minHeight: 44)
-                    .foregroundStyle(adjustingReps == isReps ? TrainingTheme.lilac : .white)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text(amount).font(.system(size: 24, weight: .bold))
+                        Text(unit).font(.system(size: 13, weight: .medium))
+                    }.fixedSize()
+                    VStack(spacing: -1) {
+                        Text(amount).fitLine(.system(size: 21, weight: .bold))
+                        Text(unit).font(.system(size: 11, weight: .medium))
+                    }
+                }.monospacedDigit().frame(maxWidth: .infinity, minHeight: W.touch)
+                    .foregroundStyle(active ? TrainingTheme.lilac : W.ink)
                     .contentShape(Rectangle())
-            }.accessibilityHint("Adjust with the Digital Crown")
-            Button { adjustingReps = isReps; value.wrappedValue = min(limit, value.wrappedValue + step) } label: {
-                Image(systemName: "plus").frame(width: 44, height: 44).background(Color(rgb: 0x272733), in: Circle())
-            }.accessibilityLabel("Increase " + unit)
-        }.foregroundStyle(TrainingTheme.lilac)
+            }
+            .accessibilityLabel(field).accessibilityValue("\(amount) \(unit)")
+            .accessibilityAddTraits(active ? .isSelected : [])
+            .accessibilityHint("Adjust with the Digital Crown")
+            .accessibilityAdjustableAction { adjust($0 == .increment ? step : -step) }
+            Button { adjust(step) } label: {
+                Image(systemName: "plus").frame(width: W.touch, height: W.touch).contentShape(Rectangle())
+            }.accessibilityLabel("Increase " + field).disabled(value.wrappedValue >= limit)
+        }
+        .font(.system(size: 17, weight: .semibold)).foregroundStyle(TrainingTheme.lilac)
+        .background(active ? Wrist.key : Wrist.tile, in: Capsule())
+        .overlay { Capsule().strokeBorder(TrainingTheme.lilac, lineWidth: active ? 1.5 : 0).allowsHitTesting(false) }
     }
 
     private var weightStep: Double { step ?? unit.step }
 
     private var adjustments: some View {
         let count = Binding<Double>(get: { Double(reps) }, set: { reps = Int($0.rounded()) })
-        return VStack(spacing: 4) {
-            Text(exercise).fitLine(.system(size: 18, weight: .semibold))
+        return VStack(spacing: Wrist.compact ? 2 : 5) {
+            Text(exercise).fitLine(.system(size: Wrist.compact ? 15 : 18, weight: .semibold))
+                .frame(maxWidth: .infinity)
             Spacer(minLength: 0)
             stepper($weight, unit: unit.rawValue, step: weightStep, limit: max(1500, weight), isReps: false)
             stepper(count, unit: "reps", step: 1, limit: Double(max(999, reps)), isReps: true)
@@ -108,20 +130,23 @@ struct LogFace: View {
                                   through: adjustingReps ? Double(max(999, reps)) : max(1500, weight),
                                   by: adjustingReps ? 1 : weightStep, isContinuous: false, isHapticFeedbackEnabled: true)
             .onAppear { crown = true }
-            .onChange(of: rating) { if !rating { crown = true } }
+            .onChange(of: rating || confirm) { if !rating && !confirm { crown = true } }
     }
 
     private var editor: some View {
         VStack(alignment: .leading, spacing: W.tight) {
             if theme.id == .imprint {
-                HStack {
-                    Text("Set \(number)").fitLine(W.note)
+                HStack(spacing: 4) {
+                    Text("Set \(number)").lineLimit(1).fixedSize()
                     Button { rating = true } label: {
-                        Text(effort.map { "Effort \($0)" } ?? "Effort +").fitLine(W.note).foregroundStyle(theme.action)
-                            .frame(minHeight: 32).contentShape(Rectangle())
-                    }
-                    Spacer(minLength: 38)
-                }.frame(height: W.status, alignment: .bottom).padding(.leading, 9)
+                        Text(effort.map { "Effort \($0)" } ?? "Effort +")
+                            .lineLimit(1).minimumScaleFactor(0.85).foregroundStyle(theme.action)
+                            .frame(minWidth: 50, minHeight: 32).contentShape(Rectangle())
+                    }.accessibilityLabel(effort.map { "Effort \($0) of 10" } ?? "Add effort rating")
+                }.font(.system(size: Wrist.compact ? 13 : 15, weight: .semibold))
+                    .padding(.leading, Wrist.compact ? 5 : 12)
+                    .frame(height: Wrist.compact ? 29 : 44, alignment: .bottom)
+                    .offset(y: Wrist.compact ? 2 : 0)
                 adjustments
             } else {
                 IndexLine("Set \(number)")
@@ -154,13 +179,14 @@ struct LogFace: View {
                     guard !rating && !confirm && reps > 0 else { return }
                     save(weight, reps, effort)
                 } label: {
-                    ActionLine(title: "Save set", symbol: record ? "trophy.fill" : "checkmark")
-                }.handGestureShortcut(.primaryAction).disabled(reps == 0)
+                    ActionLine(title: theme.id == .imprint && Wrist.compact ? "Save" : "Save set", symbol: record ? "trophy.fill" : "checkmark")
+                }.handGestureShortcut(.primaryAction).disabled(reps == 0).accessibilityLabel("Save set")
                     .accessibilityHint(record ? "This set would beat a personal record" : "Log this set and rest")
             }
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, W.inset).padding(.bottom, W.section)
+        .padding(.horizontal, theme.id == .imprint ? 6 : W.inset)
+        .padding(.bottom, theme.id == .imprint ? Wrist.bottom : W.section)
         .sheet(isPresented: $rating) {
             EffortFace(value: Double(effort ?? 5)) { effort = $0; rating = false }
         }
@@ -188,18 +214,22 @@ struct EffortFace: View {
     var body: some View {
         VStack(alignment: .leading, spacing: W.gap) {
             HStack(spacing: W.gap) {
-                Text("Effort").foregroundStyle(theme.action)
+                Text("Effort").foregroundStyle(theme.action).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: W.flush)
                 Text(description)
             }.fitLine(W.title).fixedSize(horizontal: false, vertical: true)
             CrownScale(value: $value, unit: "of 10", step: 1, range: 1...10, effort: true)
-            HStack(spacing: W.section) {
-                Button { choose(nil) } label: { Text("Skip").frame(minWidth: W.touch, minHeight: W.touch).contentShape(Rectangle()) }
+            HStack(spacing: theme.id == .imprint ? 6 : W.section) {
+                Button { choose(nil) } label: {
+                    if theme.id == .imprint { WristKey(title: "Skip") }
+                    else { Text("Skip").frame(minWidth: W.touch, minHeight: W.touch).contentShape(Rectangle()) }
+                }
                 Button { choose(Int(value.rounded())) } label: {
-                    ActionLine(title: "Done", symbol: "checkmark")
+                    if theme.id == .imprint { WristKey(title: "Done", primary: true) }
+                    else { ActionLine(title: "Done", symbol: "checkmark") }
                 }.handGestureShortcut(.primaryAction)
             }
-        }.padding(.horizontal, W.section).buttonStyle(.plain)
+        }.padding(.horizontal, theme.id == .imprint ? Wrist.inset : W.section).buttonStyle(.plain)
     }
 }
 
@@ -248,26 +278,36 @@ struct Results<Details: View>: View {
                         IndexLine("Complete")
                         if unit == "km" {
                             Spacer(minLength: 0)
-                            Text(title).fitLine(W.title)
-                            Text(number).fitLine(.imprint(46, .heavy)).tracking(-2)
+                            Text(title).fitLine(Wrist.heading)
+                            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                Text(number).fitLine(.imprint(40, .heavy)).tracking(-1.4)
+                                Text(unit).font(W.title).foregroundStyle(Wrist.secondary)
+                            }.accessibilityElement(children: .combine)
+                            Text(WorkoutFormat.time(duration)).fitLine(W.reading).foregroundStyle(Wrist.secondary)
+                                .accessibilityLabel("Duration \(WorkoutFormat.time(duration))")
+                            Spacer(minLength: 0)
                         } else {
-                            ZStack {
-                                ImprintBloom(count: min(12, max(6, Int(number) ?? 8)))
-                                Text(number).fitLine(.imprint(24, .heavy)).frame(maxWidth: 49)
-                            }.accessibilityLabel(title)
+                            GeometryReader { geo in
+                                let size = min(geo.size.width, geo.size.height)
+                                ZStack {
+                                    ImprintBloom(count: min(12, max(6, Int(number) ?? 8)))
+                                    Text(number).fitLine(.imprint(size * 0.24, .heavy))
+                                        .frame(width: size * 0.32, height: size * 0.32)
+                                        .background(.black, in: Circle())
+                                }.accessibilityElement(children: .ignore).accessibilityLabel("\(title), \(number) \(unit)")
+                            }
+                            Text("\(unit) · \(WorkoutFormat.time(duration))").fitLine(W.note).foregroundStyle(Wrist.secondary)
                         }
-                        Text("\(unit) · \(WorkoutFormat.time(duration))").fitLine(W.note).foregroundStyle(W.detail)
-                        if unit == "km" { Spacer(minLength: 0) }
                         HStack(spacing: 6) {
                             if let correct {
-                                Button(action: correct) { secondary(corrected == true ? "Edit" : "Correct") }
+                                Button(action: correct) { WristKey(title: corrected == true ? "Edit" : "Adjust") }
+                                    .accessibilityLabel("Edit treadmill distance")
                             } else if !records.isEmpty {
-                                Button { resultPage = 1 } label: { secondary("Best") }
+                                Button { resultPage = 1 } label: { WristKey(title: records.count == 1 ? "Best" : "Bests") }
+                                    .accessibilityLabel("Show new personal records")
                             }
-                            Button(action: done) {
-                                Text("Done").fitLine(W.title).foregroundStyle(TrainingTheme.midnight)
-                                    .frame(maxWidth: .infinity, minHeight: 44).background(TrainingTheme.lilac, in: Capsule())
-                            }.handGestureShortcut(.primaryAction)
+                            Button(action: done) { WristKey(title: "Done", primary: true) }
+                                .handGestureShortcut(.primaryAction)
                         }.buttonStyle(.plain).padding(.top, 5)
                     }
                 } else {
@@ -306,10 +346,6 @@ struct Results<Details: View>: View {
         }.tabViewStyle(.verticalPage)
     }
 
-    private func secondary(_ title: String) -> some View {
-        Text(title).fitLine(W.title).frame(maxWidth: .infinity, minHeight: 44)
-            .background(Color(rgb: 0x272733), in: Capsule())
-    }
 }
 
 struct BestPage: View {
@@ -333,8 +369,8 @@ struct BestPage: View {
             VStack(spacing: W.tight) {
                 IndexLine("New best")
                 Spacer(minLength: 0)
-                Text(record.kind.displayName).fitLine(W.note).foregroundStyle(W.detail)
-                Text(value(record.value)).fitLine(.imprint(41, .heavy)).tracking(-1.5)
+                Text(record.kind.displayName).fitLine(W.note).foregroundStyle(TrainingTheme.mint)
+                Text(value(record.value)).fitLine(.imprint(Wrist.compact ? 30 : 39, .heavy)).tracking(-1)
                 Text(record.subjectName).fitLine(W.title)
                 if let old = record.previousValue { Text("Previous · " + value(old)).fitLine(W.note).foregroundStyle(W.detail) }
                 Spacer(minLength: 0)
