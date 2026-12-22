@@ -183,7 +183,8 @@ struct MirroredWorkout: View {
         switch snapshot.phase {
         case .logging:
             if let pending = snapshot.pending {
-                SetEditor(unit: snapshot.unit, weight: pending.suggestedWeight, reps: pending.detectedReps,
+                SetEditor(unit: snapshot.unit, step: WeightSteps.step(for: snapshot.exerciseID.flatMap(model.queries.exercise), unit: snapshot.unit),
+                          weight: pending.suggestedWeight, reps: pending.detectedReps,
                           number: snapshot.setNumber, grind: pending.grind, target: snapshot.loggedSets.last?.reps,
                           durations: snapshot.repDurations ?? []) { weight, reps, felt in
                     live.send(.logSet(setID: pending.setID, weight: weight, reps: reps, feltEffort: felt))
@@ -230,6 +231,8 @@ struct MirroredWorkout: View {
 struct SetEditor: View {
     @Environment(\.trainingTheme) private var theme
     let unit: WeightUnit
+    /// Weight change per − / + press for this exercise (5 kg barbell, 2.5 kg dumbbells…).
+    let step: Double
     let number: Int
     let grind: Double?
     let target: Int
@@ -239,9 +242,10 @@ struct SetEditor: View {
     @State private var repsText: String
     @State private var felt: Int?
 
-    init(unit: WeightUnit, weight: Double, reps: Int, number: Int, grind: Double?,
+    init(unit: WeightUnit, step: Double? = nil, weight: Double, reps: Int, number: Int, grind: Double?,
          target: Int? = nil, durations: [Double] = [], save: @escaping (Double, Int, Int?) -> Void) {
         self.unit = unit
+        self.step = step ?? unit.step
         self.number = number
         self.grind = grind
         self.target = max(1, target ?? 10)
@@ -268,7 +272,7 @@ struct SetEditor: View {
                 TrailScene(progress: Double(reps ?? 0) / Double(target)).frame(height: 128).clipShape(PixelKey())
             }
             field("Weight in \(unit.rawValue)", $weightText, decimal: true) { direction in
-                weightText = WorkoutFormat.number(min(9999, max(0, (load ?? 0) + unit.step * Double(direction))))
+                weightText = WorkoutFormat.number(min(9999, WeightSteps.snap((load ?? 0) + step * Double(direction), step: step)))
             }
             field("Reps", $repsText, decimal: false) { direction in
                 repsText = String(max(0, min(9999, reps ?? 0) + direction))

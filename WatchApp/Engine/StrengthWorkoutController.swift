@@ -43,6 +43,8 @@ final class StrengthWorkoutController: NSObject {
 
     var setNumber: Int { loggedSets.count + 1 }
     var canCountReps: Bool { currentExercise?.pattern.isTrackable ?? false }
+    /// The smallest load change you can make on this exercise (5 kg on a barbell, 2.5 kg dumbbells…).
+    var weightStep: Double { WeightSteps.step(for: currentExercise, unit: unit) }
 
     // MARK: Private
 
@@ -264,7 +266,7 @@ final class StrengthWorkoutController: NSObject {
             let previous = queries.previousSets(exerciseID: currentExercise.id, excluding: stored.id)
                 .map { (weight: $0.unit.convert($0.weight, to: unit), reps: $0.reps, grind: $0.metrics?.grind) }
             let suggested = LoadAdvisor.suggestedWeight(currentSets: loggedSets.map { (weight: $0.weight, reps: $0.reps, grind: $0.grind) },
-                                                        previousSets: previous, unit: unit) ?? 0
+                                                        previousSets: previous, unit: unit, step: weightStep) ?? 0
             let repGuess = canCountReps ? state.liveRepCount : (loggedSets.last?.reps ?? 10)
             let now = Date.now
             pending = PendingSet(setID: UUID(), detectedReps: repGuess, suggestedWeight: suggested,
@@ -387,6 +389,11 @@ final class StrengthWorkoutController: NSObject {
         publish()
     }
 
+    /// Ends the workout. The summary shows at once; HealthKit is wrapped up afterwards.
+    ///
+    /// Order matters: the phone is told first (over the mirrored session, which closes with the workout),
+    /// then the HealthKit session is ended, and only then is the builder finished. `finishWorkout` waits for
+    /// the session to end, so finishing first left the watch stuck on "Ending…" until it timed out.
     func endWorkout() async {
         guard isActive, let session else { return }
         if let pending { logPendingSet(weight: pending.suggestedWeight, reps: pending.detectedReps, feltEffort: nil) }
@@ -394,33 +401,46 @@ final class StrengthWorkoutController: NSObject {
         motion.stop()
         pedometer.stopUpdates()
         let end = Date.now
-        var avg: Double?, max: Double?, kcal: Double?
-        if let builder {
-            try? await builder.endCollection(at: end)
-            _ = try? await builder.finishWorkout()
-            avg = builder.statistics(for: HKQuantityType(.heartRate))?.averageQuantity()?.doubleValue(for: .beatsPerMinute)
-            max = builder.statistics(for: HKQuantityType(.heartRate))?.maximumQuantity()?.doubleValue(for: .beatsPerMinute)
-            kcal = builder.statistics(for: HKQuantityType(.activeEnergyBurned))?.sumQuantity()?.doubleValue(for: .kilocalorie())
-        }
-        // Drop exercises that were opened but never logged.
+
+        // 1. Save and show the summary straight away (heart rate from our own samples for now).
         for e in session.entries where e.sets.isEmpty { container.mainContext.delete(e) }
-        writer.finish(session, at: end, averageHeartRate: avg ?? heartSamples.map(\.bpm).average,
-                      maxHeartRate: max ?? heartSamples.map(\.bpm).max(), activeEnergyKcal: kcal)
+        writer.finish(session, at: end, averageHeartRate: heartSamples.map(\.bpm).average,
+                      maxHeartRate: heartSamples.map(\.bpm).max(), activeEnergyKcal: activeEnergy)
         SyncEngine.shared.send(writer.commit(session))
         clearResumeState()
-        summary = WorkoutSummary(session: session)
-        // Tell the phone before closing the mirrored session: once it's ended, that channel is gone and the
-        // phone would keep a stale "Choosing exercise" card. Sent on both channels; the phone ignores repeats.
         phase = .finished
-        if let snapshot { await sendNow(.snapshot(snapshot)) }
-        await sendNow(.ended(sessionID: session.id))
-        SyncEngine.shared.sendLive(.ended(sessionID: session.id))
-        hkSession?.end()
-        isActive = false
+        let finalSnapshot = snapshot
+        summary = WorkoutSummary(session: session)
+        isActive = false   // a second End press (watch or phone) now does nothing
+        let hk = hkSession, builder = self.builder
         hkSession = nil
-        builder = nil
+        self.builder = nil
         self.session = nil
         currentExercise = nil
+
+        // 2. Tell the phone while the mirrored channel is still open, on both channels, without waiting long.
+        if let hk {
+            for message in [finalSnapshot.map(LiveMessage.snapshot), .ended(sessionID: session.id)].compactMap({ $0 }) {
+                if let data = try? message.encoded() { hk.sendToRemoteWorkoutSession(data: data) { @Sendable _, _ in } }
+            }
+        }
+        if let finalSnapshot { SyncEngine.shared.sendLive(.snapshot(finalSnapshot)) }
+        SyncEngine.shared.sendLive(.ended(sessionID: session.id))
+        try? await Task.sleep(for: .seconds(1.5))
+
+        // 3. End HealthKit, then finish the builder, then fill in Health's heart rate and calories.
+        hk?.end()
+        guard let builder else { return }
+        try? await builder.endCollection(at: end)
+        _ = try? await builder.finishWorkout()
+        let hr = builder.statistics(for: HKQuantityType(.heartRate))
+        let avg = hr?.averageQuantity()?.doubleValue(for: .beatsPerMinute)
+        let max = hr?.maximumQuantity()?.doubleValue(for: .beatsPerMinute)
+        let kcal = builder.statistics(for: HKQuantityType(.activeEnergyBurned))?.sumQuantity()?.doubleValue(for: .kilocalorie())
+        guard avg != nil || max != nil || kcal != nil else { return }
+        writer.finish(session, at: end, averageHeartRate: avg, maxHeartRate: max, activeEnergyKcal: kcal)
+        SyncEngine.shared.send(writer.commit(session))
+        if summary != nil { summary = WorkoutSummary(session: session) }
     }
 
     /// Clears the summary after it has been shown.
@@ -516,7 +536,7 @@ final class StrengthWorkoutController: NSObject {
         let previous = queries.previousSets(exerciseID: currentExercise.id, excluding: session?.id)
             .map { (weight: $0.unit.convert($0.weight, to: unit), reps: $0.reps, grind: $0.metrics?.grind) }
         let current = loggedSets.map { (weight: $0.weight, reps: $0.reps, grind: $0.grind) }
-        let suggested = LoadAdvisor.suggestedWeight(currentSets: current, previousSets: previous, unit: unit) ?? 0
+        let suggested = LoadAdvisor.suggestedWeight(currentSets: current, previousSets: previous, unit: unit, step: weightStep) ?? 0
 
         let id = UUID()
         // Untracked movements start the reps field from the last set instead of zero. Tracked ones add the
@@ -616,17 +636,6 @@ final class StrengthWorkoutController: NSObject {
         saveResumeState()
         guard let snapshot else { return }
         send(.snapshot(snapshot))
-    }
-
-    /// Like `send`, but waits until the message is out (used right before the mirrored session closes).
-    private func sendNow(_ message: LiveMessage) async {
-        guard let data = try? message.encoded() else { return }
-        if let hkSession {
-            do { try await hkSession.sendToRemoteWorkoutSession(data: data) }
-            catch { SyncEngine.shared.sendLive(message) }
-        } else {
-            SyncEngine.shared.sendLive(message)
-        }
     }
 
     // MARK: - Steps

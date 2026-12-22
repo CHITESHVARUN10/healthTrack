@@ -218,20 +218,22 @@ public enum LoadAdvisor {
     /// - Parameters:
     ///   - currentSets: sets already done for this exercise in this session (weight, reps, grind).
     ///   - previousSets: the sets from the last session with this exercise.
+    ///   - step: the smallest real change for this exercise (see `WeightSteps`); the answer is always a multiple.
     public static func suggestedWeight(currentSets: [(weight: Double, reps: Int, grind: Double?)],
                                        previousSets: [(weight: Double, reps: Int, grind: Double?)],
-                                       unit: WeightUnit) -> Double? {
+                                       unit: WeightUnit, step: Double? = nil) -> Double? {
+        let step = step ?? unit.step * 2
         // Inside a session, repeat the last weight unless that set was a real grind, then drop one step.
         if let last = currentSets.last {
-            if let g = last.grind, g >= 85 { return max(last.weight - unit.step * 2, 0) }
-            return last.weight
+            if let g = last.grind, g >= 85 { return WeightSteps.snap(last.weight - step, step: step) }
+            return WeightSteps.snap(last.weight, step: step)
         }
         // First set: start from last session's top working weight. If every set there was comfortable, add one step.
         guard let top = previousSets.max(by: { $0.weight < $1.weight }) else { return nil }
         let grinds = previousSets.filter { $0.weight == top.weight }.compactMap(\.grind)
         if !grinds.isEmpty, grinds.allSatisfy({ $0 < 45 }), top.reps >= 8 {
-            return top.weight + unit.step * 2
+            return WeightSteps.snap(top.weight + step, step: step)
         }
-        return top.weight
+        return WeightSteps.snap(top.weight, step: step)
     }
 }

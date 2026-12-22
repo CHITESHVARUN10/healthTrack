@@ -318,8 +318,9 @@ struct ManualWorkout: View {
         let previous = model.queries.previousSets(exerciseID: exercise.id, excluding: session.id)
         let load = LoadAdvisor.suggestedWeight(
             currentSets: sets.map { ($0.unit.convert($0.weight, to: unit), $0.reps, $0.metrics?.grind) },
-            previousSets: previous.map { ($0.unit.convert($0.weight, to: unit), $0.reps, $0.metrics?.grind) }, unit: unit)
-        return SetEditor(unit: unit, weight: load ?? 0, reps: sets.last?.reps ?? previous.first?.reps ?? 10,
+            previousSets: previous.map { ($0.unit.convert($0.weight, to: unit), $0.reps, $0.metrics?.grind) }, unit: unit,
+            step: exercise.weightStep(in: unit))
+        return SetEditor(unit: unit, step: exercise.weightStep(in: unit), weight: load ?? 0, reps: sets.last?.reps ?? previous.first?.reps ?? 10,
                          number: sets.count + 1, grind: nil, target: sets.last?.reps) { weight, reps, effort in
             let now = Date.now
             let entry = model.writer.entry(for: exercise, in: session)

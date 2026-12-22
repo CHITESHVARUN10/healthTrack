@@ -51,6 +51,8 @@ struct LogFace: View {
     let unit: WeightUnit
     let bests: RecordRules.StrengthBests
     var exercise: String = ""
+    /// Weight change per crown click or button press for this exercise.
+    var step: Double? = nil
     @FocusState private var crown: Bool
     @State var weight: Double
     @State var reps: Int
@@ -91,18 +93,20 @@ struct LogFace: View {
         }.foregroundStyle(TrainingTheme.lilac)
     }
 
+    private var weightStep: Double { step ?? unit.step }
+
     private var adjustments: some View {
         let count = Binding<Double>(get: { Double(reps) }, set: { reps = Int($0.rounded()) })
         return VStack(spacing: 4) {
             Text(exercise).fitLine(.system(size: 18, weight: .semibold))
             Spacer(minLength: 0)
-            stepper($weight, unit: unit.rawValue, step: unit.step, limit: max(1500, weight), isReps: false)
+            stepper($weight, unit: unit.rawValue, step: weightStep, limit: max(1500, weight), isReps: false)
             stepper(count, unit: "reps", step: 1, limit: Double(max(999, reps)), isReps: true)
             Spacer(minLength: 0)
         }.focusable().focused($crown)
             .digitalCrownRotation(adjustingReps ? count : $weight, from: 0,
                                   through: adjustingReps ? Double(max(999, reps)) : max(1500, weight),
-                                  by: adjustingReps ? 1 : unit.step, isContinuous: false, isHapticFeedbackEnabled: true)
+                                  by: adjustingReps ? 1 : weightStep, isContinuous: false, isHapticFeedbackEnabled: true)
             .onAppear { crown = true }
             .onChange(of: rating) { if !rating { crown = true } }
     }
@@ -125,7 +129,7 @@ struct LogFace: View {
                     CrownScale(value: Binding(get: { Double(reps) }, set: { reps = Int($0.rounded()) }),
                                unit: "reps", step: 1, range: 0...Double(max(999, reps)), suspended: rating || confirm)
                 } else {
-                    CrownScale(value: $weight, unit: unit.rawValue, step: unit.step,
+                    CrownScale(value: $weight, unit: unit.rawValue, step: weightStep,
                                range: 0...max(1500, weight), suspended: rating || confirm)
                 }
                 HStack(spacing: W.space) {

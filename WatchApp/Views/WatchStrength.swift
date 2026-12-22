@@ -340,7 +340,7 @@ struct WatchLog: View {
 
     var body: some View {
         LogFace(number: strength.setNumber, unit: strength.unit, bests: bests, exercise: strength.currentExercise?.name ?? strength.dayTitle,
-                weight: pending.suggestedWeight, reps: pending.detectedReps) { weight, reps, effort in
+                step: strength.weightStep, weight: pending.suggestedWeight, reps: pending.detectedReps) { weight, reps, effort in
             guard strength.pending?.setID == pending.setID else { return }
             strength.logPendingSet(weight: weight, reps: reps, feltEffort: effort)
         } discard: {

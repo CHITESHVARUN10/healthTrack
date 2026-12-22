@@ -228,3 +228,35 @@ import Testing
 }
 
 private func add(_ gate: inout SetStartGate, _ rep: SetStartGate.Rep) -> Bool { gate.add(rep) }
+
+@Suite struct WeightStepTests {
+    func step(_ id: String, _ unit: WeightUnit = .kg) -> Double { WeightSteps.step(for: ExerciseCatalog.definition(for: id), unit: unit) }
+
+    @Test func stepsMatchTheGym() {
+        #expect(step("back-squat") == 5)            // 2.5 kg plate each side
+        #expect(step("romanian-deadlift") == 5)
+        #expect(step("leg-extension") == 5)
+        #expect(step("leg-press") == 5)
+        #expect(step("lat-pulldown") == 5)
+        #expect(step("cable-fly") == 5)
+        #expect(step("pec-deck") == 5)
+        #expect(step("seated-calf-raise") == 2.5)   // one peg
+        #expect(step("cable-crunch") == 2.5)        // abs
+        #expect(step("dumbbell-curl") == 2.5)       // 2.5, 5, 7.5 … rack
+        #expect(step("back-squat", .lb) == 10)
+        #expect(step("dumbbell-curl", .lb) == 5)
+    }
+
+    @Test func suggestionsAreLoadsYouCanMake() {
+        // Comfortable last time → one real step up, not 2.5 kg on a barbell.
+        let easy = [(weight: 60.0, reps: 10, grind: Optional(30.0))]
+        #expect(LoadAdvisor.suggestedWeight(currentSets: [], previousSets: easy, unit: .kg, step: 5) == 65)
+        #expect(LoadAdvisor.suggestedWeight(currentSets: [], previousSets: [(weight: 12.5, reps: 10, grind: Optional(30.0))],
+                                            unit: .kg, step: 2.5) == 15)
+        // A grind drops one step; odd old weights snap to the nearest real load.
+        #expect(LoadAdvisor.suggestedWeight(currentSets: [(weight: 60, reps: 6, grind: Optional(90.0))], previousSets: [],
+                                            unit: .kg, step: 5) == 55)
+        #expect(LoadAdvisor.suggestedWeight(currentSets: [(weight: 61.25, reps: 8, grind: nil)], previousSets: [],
+                                            unit: .kg, step: 5) == 60)
+    }
+}
