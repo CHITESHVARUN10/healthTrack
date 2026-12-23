@@ -470,6 +470,13 @@ private struct CardioProgress: View {
     @State private var mode = CardioMode.run
     @State private var selectedDefault = false
 
+    /// Opens on whatever was done last, so someone who only walks doesn't land on an empty run page.
+    private func showLatestActivity() {
+        guard !selectedDefault else { return }
+        selectedDefault = true
+        if let last = sessions.last(where: { $0.endedAt != nil }) { mode = last.mode }
+    }
+
     var body: some View {
         let rows = sessions.filter { $0.mode == mode && $0.endedAt != nil }
         if theme.id == .imprint {
@@ -479,11 +486,7 @@ private struct CardioProgress: View {
                         ForEach(CardioMode.allCases) { Text($0.displayName).tag($0) }
                     }
                 } label: { ImprintEntry(title: mode.displayName, value: "Activity", menu: true) }.buttonStyle(.plain)
-                    .onAppear {
-                        guard !selectedDefault else { return }
-                        selectedDefault = true
-                        if let last = sessions.last(where: { $0.endedAt != nil }) { mode = last.mode }
-                    }
+                    .onAppear(perform: showLatestActivity)
             }
         } else {
             AdaptiveRow {
@@ -499,9 +502,12 @@ private struct CardioProgress: View {
                     Text("View records").foregroundStyle(.tint).frame(minHeight: 44)
                 }
             }
-            #if DEBUG
-            .onAppear { if Review.isOneOf("cardio") { mode = .treadmillRun } }
-            #endif
+            .onAppear {
+                showLatestActivity()
+                #if DEBUG
+                if Review.isOneOf("cardio"), !Review.isOneOf("walk") { mode = .treadmillRun }
+                #endif
+            }
         }
         if rows.isEmpty {
             ContentUnavailableView("No \(mode.displayName.lowercased()) logged", systemImage: mode.symbol,
@@ -511,7 +517,8 @@ private struct CardioProgress: View {
             TrendPlot(title: "Distance", suffix: "km", data: rows.map { Sample($0.startedAt, $0.effectiveDistanceMeters / 1000) },
                       note: corrected.isEmpty ? "" : "Squares mark distances entered from the treadmill.", corrected: corrected, activity: $mode)
                 .id(mode)
-                .onAppear { selectedDefault = true }
+                .onAppear(perform: showLatestActivity)
+            if let mapped = rows.last(where: \.hasRoute) { RoutePreview(record: mapped).id(mapped.id) }
             if theme.id == .imprint {
                 let paces = rows.compactMap { row in row.averagePace.map { Sample(row.startedAt, $0) } }
                 VStack(spacing: 0) {

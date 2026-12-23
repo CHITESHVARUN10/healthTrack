@@ -74,10 +74,12 @@ struct HistoryScreen: View {
                                 if theme.id == .imprint {
                                     ImprintEntry(title: record.mode.displayName, value: "\(WorkoutFormat.number(record.effectiveDistanceMeters / 1000)) km",
                                                  note: WorkoutFormat.time(record.duration) + " · " + visit.date.formatted(.dateTime.day().month(.abbreviated)) +
-                                                    (record.reportedDistanceMeters == nil ? "" : " · Corrected"), icon: record.mode.symbol)
+                                                    (record.reportedDistanceMeters == nil ? "" : " · Corrected"), icon: record.mode.symbol,
+                                                 route: record.hasRoute ? record : nil)
                                 } else {
                                     row(visit.date, record.mode.displayName + (record.reportedDistanceMeters != nil ? " (corrected)" : ""),
-                                        "\(WorkoutFormat.number(record.effectiveDistanceMeters / 1000)) km", record.mode.symbol)
+                                        "\(WorkoutFormat.number(record.effectiveDistanceMeters / 1000)) km", record.mode.symbol,
+                                        route: record.hasRoute ? record : nil)
                                 }
                             }
                         }
@@ -99,7 +101,8 @@ struct HistoryScreen: View {
                 #if DEBUG
                 if Review.isOneOf("route", "routeReplay", "routeSplits"), !opened {
                     opened = true
-                    indoor = cardio.filter { $0.hasRoute && $0.mode == .run }.max { $0.startedAt < $1.startedAt }
+                    let kind: CardioMode = Review.isOneOf("walk") ? .walk : .run
+                    indoor = cardio.filter { $0.hasRoute != Review.isOneOf("noRoute") && $0.mode == kind }.max { $0.startedAt < $1.startedAt }
                 }
                 if Review.isOneOf("treadmill"), !opened {
                     opened = true
@@ -143,9 +146,10 @@ struct HistoryScreen: View {
         }
     }
 
-    private func row(_ date: Date, _ title: String, _ detail: String, _ icon: String) -> some View {
+    private func row(_ date: Date, _ title: String, _ detail: String, _ icon: String, route: CardioSession? = nil) -> some View {
         AdaptiveRow {
-            Image(systemName: icon).font(.title3).frame(width: 28)
+            if let route { RouteSketch(record: route).frame(width: 42, height: 42).padding(.horizontal, -7) }
+            else { Image(systemName: icon).font(.title3).frame(width: 28) }
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.headline)
                 Text(date.formatted(date: .abbreviated, time: .shortened)).font(.footnote).foregroundStyle(.logSecondary)
@@ -309,14 +313,15 @@ struct CardioDetail: View {
             Text(record.startedAt.formatted(date: .long, time: .shortened)).foregroundStyle(.logSecondary)
             if theme.id == .imprint {
                 ImprintNumber(value: WorkoutFormat.number(record.effectiveDistanceMeters / 1000), unit: "km")
-                PaceWaves(pace: record.averagePace).frame(height: 172).padding(.horizontal, -24)
+                // The map takes the waves' place, so it's the first thing you see.
+                if !record.hasRoute { PaceWaves(pace: record.averagePace).frame(height: 172).padding(.horizontal, -24) }
                 ImprintStats(items: [("Time", WorkoutFormat.time(record.duration)),
                     ("Avg pace", record.averagePace.map { WorkoutFormat.time($0) + " /km" } ?? "–"),
                     ("Energy", record.activeEnergyKcal.map { "\(Int($0)) kcal" } ?? "–")])
             } else {
                 Text("\(WorkoutFormat.number(record.effectiveDistanceMeters / 1000)) km").font(theme.figure(56))
             }
-            if record.hasRoute { RouteMapSection(record: record) }
+            if record.hasRoute { RouteMapSection(record: record) } else if !record.mode.isIndoor { MissingRoute(record: record) }
             if record.reportedDistanceMeters != nil {
                 Label("Corrected from the treadmill console", systemImage: "figure.run.treadmill")
                     .font(.headline)

@@ -346,6 +346,20 @@ public enum RouteMath {
         return (0..<limit).map { points[min(Int((Double($0) * stride).rounded()), points.count - 1)] }
     }
 
+    /// The route's shape for a small picture: up to `limit` points in a 0…1 square, north up, proportions kept,
+    /// centred. Empty when it never really left the spot.
+    public static func outline(_ points: [RoutePoint], limit: Int = 60) -> [(x: Double, y: Double)] {
+        let kept = thinned(points, limit: limit)
+        guard kept.count > 1, let first = kept.first else { return [] }
+        let squeeze = cos(first.lat * .pi / 180) // a degree of longitude is shorter away from the equator
+        let xs = kept.map { ($0.lon - first.lon) * squeeze }, ys = kept.map { first.lat - $0.lat }
+        let minX = xs.min() ?? 0, minY = ys.min() ?? 0
+        let width = (xs.max() ?? 0) - minX, height = (ys.max() ?? 0) - minY
+        let side = max(width, height)
+        guard side > 1e-4 else { return [] } // about 11 m
+        return zip(xs, ys).map { (x: ($0 - minX + (side - width) / 2) / side, y: ($1 - minY + (side - height) / 2) / side) }
+    }
+
     public static func encode(_ points: [RoutePoint]) -> Data? {
         points.isEmpty ? nil : try? JSONEncoder().encode(points)
     }

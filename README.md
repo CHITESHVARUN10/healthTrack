@@ -24,7 +24,7 @@ The watch senses the arm wearing it. For a single-arm lift, start with that arm 
 | Area | What you can do |
 | --- | --- |
 | Progress | Compare lifting trends across two 30-day periods, inspect cardio pace and distance, or tap a day to see steps and walking distance. |
-| History | Review saved sets, routes and sprint intervals. Check personal records or add one by hand. |
+| History | Review saved sets, maps of walks and runs, and sprint intervals. Check personal records or add one by hand. |
 | Body | Log weigh-ins and tape measurements, set reminders and compare progress photos. |
 | Settings | Choose units, rest time and a theme. Imprint draws each timed rep as a petal. Switchback moves a hiker up a trail. |
 

@@ -171,6 +171,37 @@ struct RouteTests {
         #expect(abs((moving?.heading ?? 90) - 0) < 1 || abs((moving?.heading ?? 90) - 360) < 1)
     }
 
+    @Test func walkingPaceKeepsItsRoute() {
+        // An hour's walk at 1.3 m/s with a three-minute stop: every stretch is kept and the stop doesn't break the line.
+        let start = Date.now
+        var recorder = RouteRecorder(startedAt: start)
+        var metres = 0.0
+        for second in 0..<3600 {
+            let standing = (1200..<1380).contains(second)
+            if !standing { metres += 1.3 }
+            recorder.add(lat: 13.0 + metres / 111_195, lon: 80, altitude: 10, verticalAccuracy: 3, speed: standing ? 0 : 1.3,
+                         horizontalAccuracy: 6, at: start.addingTimeInterval(Double(second)))
+        }
+        let analysis = RouteAnalysis(recorder.points)
+        #expect(abs(analysis.distance - metres) < 10)
+        #expect(analysis.breaks.isEmpty)
+        #expect(!analysis.segments().isEmpty)
+        #expect(analysis.splits().count == 5)
+    }
+
+    @Test func outlineFitsASquareNorthUp() {
+        // 300 m north, then 100 m east.
+        let north = 10.0 / 111_195, east = north / cos(13 * Double.pi / 180)
+        var points: [RoutePoint] = []
+        for i in 0...30 { points.append(RoutePoint(t: Double(i), lat: 13 + Double(i) * north, lon: 80)) }
+        for i in 1...10 { points.append(RoutePoint(t: Double(30 + i), lat: 13 + 30 * north, lon: 80 + Double(i) * east)) }
+        let shape = RouteMath.outline(points)
+        #expect(shape.allSatisfy { (-0.001...1.001).contains($0.x) && (-0.001...1.001).contains($0.y) })
+        #expect(abs(shape[0].y - 1) < 0.01 && abs(shape.last!.y) < 0.01) // north is up
+        #expect(abs((shape.last!.x - shape[0].x) - 1.0 / 3) < 0.02)      // proportions kept
+        #expect(RouteMath.outline([RoutePoint(t: 0, lat: 13, lon: 80), RoutePoint(t: 5, lat: 13.00001, lon: 80)]).isEmpty)
+    }
+
     @MainActor @Test func longWalksFitInOneMessage() throws {
         // Two and a half hours with realistic GPS wobble, the longest route that syncs.
         var random = SystemRandomNumberGenerator()

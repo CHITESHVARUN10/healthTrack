@@ -89,6 +89,8 @@ struct ImprintEntry: View {
     var petals: Int?
     var times: [Double] = []
     var icon: String?
+    /// A walk or run with a GPS track: its shape replaces the icon.
+    var route: CardioSession?
     var arrow = true
     var menu = false
     @Environment(\.dynamicTypeSize) private var type
@@ -97,6 +99,8 @@ struct ImprintEntry: View {
         HStack(spacing: 10) {
             if let petals {
                 ImprintBloom(count: petals, durations: times).frame(width: 42, height: 42)
+            } else if let route {
+                RouteSketch(record: route).frame(width: 42, height: 42)
             } else if let icon {
                 Image(systemName: icon).font(.system(size: 26)).foregroundStyle(Color.printAccent).frame(width: 42)
             }

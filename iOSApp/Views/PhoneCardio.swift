@@ -72,7 +72,11 @@ struct PhoneCardioView: View {
                 ImprintTitle(cardio.mode.displayName)
                 ImprintNumber(value: WorkoutFormat.number(cardio.distance / 1000), unit: "km", size: 81)
                 Text("Distance").printHint()
-                PaceWaves(pace: pace).frame(height: 200).padding(.horizontal, -24)
+                if cardio.route.count > 1 {
+                    LiveRouteMap(route: cardio.route).frame(height: 240)
+                } else {
+                    PaceWaves(pace: pace).frame(height: 200).padding(.horizontal, -24)
+                }
                 TimelineView(.periodic(from: .now, by: 1)) { time in
                     ImprintStats(items: [("Moving time", WorkoutFormat.time(cardio.elapsed(at: time.date))),
                                          ("Pace / km", pace.map(WorkoutFormat.time) ?? "–"),
@@ -88,7 +92,6 @@ struct PhoneCardioView: View {
                         cardio.toggle()
                     }.buttonStyle(LiftButton())
                 }
-                if cardio.route.count > 1 { LiveRouteMap(route: cardio.route).frame(height: 240) }
             } else {
                 AdaptiveRow {
                     Text(cardio.paused ? "Paused" : cardio.sprinting ? "Sprinting" : "Recording").font(.headline)

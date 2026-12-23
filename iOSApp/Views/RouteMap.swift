@@ -120,16 +120,92 @@ struct RouteMapSection: View {
     }
 }
 
+/// The map of one walk or run as a link to its details.
+struct RoutePreview: View {
+    @Environment(\.trainingTheme) private var theme
+    let record: CardioSession
+    @State private var drawing: RouteDrawing?
+
+    var body: some View {
+        NavigationLink { CardioDetail(record: record) } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                Group {
+                    if let drawing { RouteOverview(drawing: drawing, interactive: false).allowsHitTesting(false) } else { theme.panel }
+                }
+                .frame(height: 230).clipShape(RoundedRectangle(cornerRadius: theme.corner))
+                AdaptiveRow {
+                    Text(record.startedAt.formatted(.dateTime.weekday(.wide).day().month(.wide))).font(.headline)
+                    Spacer()
+                    Text("\(WorkoutFormat.number(record.effectiveDistanceMeters / 1000)) km").font(.headline.monospacedDigit())
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.logSecondary).accessibilityHidden(true)
+                }
+            }.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
+        .accessibilityLabel("Map of your \(record.mode.displayName.lowercased()) on \(record.startedAt.formatted(date: .long, time: .omitted))")
+        .task(id: record.id) { drawing = RouteDrawing(record.route) }
+    }
+}
+
+/// The route's shape, small enough for a list row. Shows the activity's symbol until it's ready.
+struct RouteSketch: View {
+    @Environment(\.trainingTheme) private var theme
+    @Environment(\.colorScheme) private var mode
+    let record: CardioSession
+    @State private var outline: [CGPoint] = []
+
+    var body: some View {
+        Group {
+            if outline.isEmpty {
+                Image(systemName: record.mode.symbol).font(.system(size: 26)).foregroundStyle(theme.accent(mode))
+            } else {
+                Canvas { context, size in
+                    let inset = 5.0, side = min(size.width, size.height) - inset * 2
+                    let points = outline.map { CGPoint(x: inset + $0.x * side, y: inset + $0.y * side) }
+                    var line = Path()
+                    line.addLines(points)
+                    context.stroke(line, with: .color(theme.accent(mode)), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                    if let start = points.first {
+                        context.fill(Path(ellipseIn: CGRect(x: start.x - 4, y: start.y - 4, width: 8, height: 8)), with: .color(theme.ink(mode)))
+                    }
+                }
+            }
+        }
+        .accessibilityHidden(true)
+        .task(id: record.id) {
+            guard outline.isEmpty, let data = record.routeData else { return }
+            outline = await Task.detached { RouteMath.outline(RouteMath.decode(data)).map { CGPoint(x: $0.x, y: $0.y) } }.value
+        }
+    }
+}
+
+/// Said in place of the map when an outdoor session has no GPS track.
+struct MissingRoute: View {
+    let record: CardioSession
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("No map for this \(record.mode.isWalking ? "walk" : "run")", systemImage: "location.slash").font(.headline)
+            Text(record.sourceRaw == DeviceSource.watch.rawValue
+                 ? "Your watch didn’t save a GPS route. On the watch, open Settings, then Privacy & Security, then Location Services, and allow WatchTrack."
+                 : "Your iPhone didn’t save a GPS route. Open Settings, then Privacy & Security, then Location Services, and allow WatchTrack.")
+                .font(.footnote).foregroundStyle(.logSecondary)
+        }.accessibilityElement(children: .combine)
+    }
+}
+
 /// The whole route, pace coloured, with start, finish and fastest markers.
 private struct RouteOverview: View {
     @Environment(\.trainingTheme) private var theme
     @Environment(\.colorScheme) private var mode
     let drawing: RouteDrawing
+    /// Off for a picture inside a link, so taps and scrolling go to the page.
+    var interactive = true
     @State private var position: MapCameraPosition = .automatic
 
     var body: some View {
         let palette = RoutePalette(theme, mode)
-        Map(position: $position, interactionModes: [.pan, .zoom, .rotate]) {
+        Map(position: $position, interactionModes: interactive ? [.pan, .zoom, .rotate] : []) {
             RouteLines(drawing: drawing, palette: palette, casing: casing, upTo: nil)
             if let start = drawing.start {
                 Annotation("Start", coordinate: start, anchor: .center) { EndMarker(kind: .start) }
