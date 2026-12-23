@@ -36,6 +36,10 @@
 		<string>ManropeBold.ttf</string>
 		<string>Jersey10.ttf</string>
 	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 	<key>WKApplication</key>
 	<true/>
 	<key>WKBackgroundModes</key>

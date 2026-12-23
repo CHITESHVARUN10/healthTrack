@@ -84,6 +84,8 @@ targets:
         WKApplication: true
         WKCompanionAppBundleIdentifier: com.watchtrack.app
         WKBackgroundModes: [workout-processing]
+        # Keeps GPS on while the wrist is down; without it the route can have holes.
+        UIBackgroundModes: [location]
         NSHealthShareUsageDescription: WatchTrack reads workout metrics to measure effort and distance, and steps for your daily total.
         NSHealthUpdateUsageDescription: WatchTrack saves your strength and cardio workouts to Health.
         NSMotionUsageDescription: WatchTrack reads wrist motion to count reps and notice when a set ends, and the barometer for climb on walks and runs.

@@ -55,7 +55,7 @@ final class WatchAppModel {
         TrainingQueries(context: container.mainContext).backfillDayIDs()
         // If the app closed mid-workout, carry on where it was. watchOS usually relaunches us with the running
         // HealthKit workout (see `handleActiveWorkoutRecovery`); give that a moment, then carry on without it.
-        Task { [strength] in
+        Task { [strength, cardio] in
             try? await Task.sleep(for: .seconds(3))
             await strength.resume(recovered: nil)
             #if DEBUG
@@ -65,6 +65,12 @@ final class WatchAppModel {
                 await strength.start(day: nil, split: nil)
                 strength.selectExercise(curl)
                 strength.startSet()
+            }
+            // Simulator check of GPS on walks: record a short one along the simulated location, then save it.
+            if ProcessInfo.processInfo.arguments.contains("-debugStartWalk"), !cardio.isActive {
+                await cardio.start(mode: .walk)
+                try? await Task.sleep(for: .seconds(25))
+                await cardio.end()
             }
             #endif
         }

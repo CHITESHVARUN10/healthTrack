@@ -53,6 +53,8 @@ final class CardioWorkoutController: NSObject {
     private var routeBuilder: HKWorkoutRouteBuilder?
     /// Number of GPS points kept so far. Zero outdoors means no fix yet.
     private(set) var routePointCount = 0
+    /// The wearer said no to location, so this walk or run can't have a map.
+    private(set) var locationOff = false
     /// Last trustworthy Doppler speed. Preferred over Health's speed while it is fresh.
     private var gpsSpeed: (date: Date, value: Double)?
     private let altimeter = CMAltimeter()
@@ -78,7 +80,12 @@ final class CardioWorkoutController: NSObject {
         isSprinting = false
         lastFinished = nil
         let health = HealthService.shared
-        try? await health.requestAuthorization()
+        #if DEBUG
+        let asksHealth = !ProcessInfo.processInfo.arguments.contains("-debugStartWalk") // simulator check, no prompt to tap
+        #else
+        let asksHealth = true
+        #endif
+        if asksHealth { try? await health.requestAuthorization() }
 
         let config = HKWorkoutConfiguration()
         config.activityType = mode.isWalking ? .walking : .running
@@ -96,8 +103,10 @@ final class CardioWorkoutController: NSObject {
             hk.startActivity(with: now)
             try await builder.beginCollection(at: now)
         } catch {
-            errorMessage = "Couldn't start the workout session: \(error.localizedDescription)"
-            return
+            if asksHealth {
+                errorMessage = "Couldn't start the workout session: \(error.localizedDescription)"
+                return
+            }
         }
         startedAt = now
         isActive = true
@@ -109,6 +118,7 @@ final class CardioWorkoutController: NSObject {
         recorder = nil
         routeBuilder = nil
         routePointCount = 0
+        locationOff = false
         guard !mode.isIndoor else { return }
         recorder = RouteRecorder(startedAt: date)
         gpsSpeed = nil
@@ -124,8 +134,25 @@ final class CardioWorkoutController: NSObject {
         locations.delegate = self
         locations.activityType = .fitness
         locations.desiredAccuracy = kCLLocationAccuracyBest
+        // Most of a walk happens with the wrist down. Needs `location` in UIBackgroundModes, or this line crashes.
+        locations.allowsBackgroundLocationUpdates = true
         if locations.authorizationStatus == .notDetermined { locations.requestWhenInUseAuthorization() }
-        locations.startUpdatingLocation()
+        followLocation()
+    }
+
+    /// Starts GPS once it's allowed. On the first walk the permission question is still open when the workout
+    /// begins, so this runs again when it's answered.
+    fileprivate func followLocation() {
+        guard isActive, recorder != nil else { return }
+        switch locations.authorizationStatus {
+        case .authorizedAlways, .authorizedWhenInUse:
+            locationOff = false
+            locations.startUpdatingLocation()
+        case .denied, .restricted:
+            locationOff = true
+        default:
+            break
+        }
     }
 
     fileprivate func receive(fixes: [CLLocation]) {
@@ -172,6 +199,7 @@ final class CardioWorkoutController: NSObject {
         let end = Date.now
         closeInterval(at: end)
         locations.stopUpdatingLocation()
+        locations.allowsBackgroundLocationUpdates = false
         altimeter.stopRelativeAltitudeUpdates()
         hkSession?.end()
         var avg: Double?, max: Double?, kcal: Double?
@@ -281,6 +309,11 @@ extension CardioWorkoutController: CLLocationManagerDelegate {
         Task { @MainActor in self.receive(fixes: locations) }
     }
 
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        Task { @MainActor in self.followLocation() }
+    }
+
+    /// Usually "no position yet": GPS keeps trying by itself.
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
 }
 

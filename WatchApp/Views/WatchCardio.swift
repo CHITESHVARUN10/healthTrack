@@ -17,6 +17,7 @@ struct WatchCardio: View {
                            pulse: PulseLine(bpm: cardio.heartRate, profile: profile),
                            paused: cardio.isPaused, sprinting: cardio.isSprinting, completed: cardio.intervals.count,
                            waitingForGPS: !cardio.mode.isIndoor && cardio.routePointCount == 0,
+                           locationOff: cardio.locationOff,
                            toggle: cardio.togglePause, end: cardio.end)
             }
         } details: {
@@ -24,6 +25,9 @@ struct WatchCardio: View {
                 Text(cardio.mode.displayName).font(W.title).foregroundStyle(theme.action)
                 if cardio.mode.isIndoor {
                     Text("Watch estimate. Enter the treadmill distance when you finish.").font(W.note)
+                }
+                if cardio.locationOff {
+                    Text("No map without location. Allow WatchTrack in Settings, Privacy & Security, Location Services.").font(W.note)
                 }
                 if let speed = cardio.speed {
                     MetricLine(name: "Speed", value: "\(WorkoutFormat.number(speed * 3.6, digits: 1)) km/h")
@@ -70,6 +74,10 @@ struct CardioSummary: View {
             if let steps = record.steps { MetricLine(name: "Steps", value: Int(steps).formatted()) }
             Vitals(heart: record.averageHeartRate, energy: record.activeEnergyKcal)
             IntervalList(intervals: record.intervals)
+            if !record.mode.isIndoor {
+                Text(record.hasRoute ? "Route saved. The map is in History on your iPhone." : "No route saved. GPS didn't find your position.")
+                    .font(W.note)
+            }
         }
         .sheet(isPresented: $correcting) {
             DistanceEntry(km: min(250, (startingDistance / 10).rounded() / 100), save: cardio.correctDistance)

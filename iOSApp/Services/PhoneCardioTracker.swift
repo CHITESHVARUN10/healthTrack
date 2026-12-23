@@ -52,6 +52,8 @@ final class PhoneCardioTracker: NSObject, CLLocationManagerDelegate {
         location.desiredAccuracy = kCLLocationAccuracyBest
         location.allowsBackgroundLocationUpdates = true
         location.showsBackgroundLocationIndicator = true
+        // iOS would otherwise switch GPS off at a long stop and not switch it back on.
+        location.pausesLocationUpdatesAutomatically = false
         if location.authorizationStatus == .notDetermined { location.requestWhenInUseAuthorization() }
         updateGPS()
         heartTask = Task { [weak self] in

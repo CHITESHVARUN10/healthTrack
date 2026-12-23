@@ -14,6 +14,8 @@ struct CardioFace: View {
     let completed: Int
     /// Outdoor session with no GPS fix yet.
     var waitingForGPS = false
+    /// Location isn't allowed, so there will be no map.
+    var locationOff = false
     var toggle: () -> Void = {}
     var end: () async -> Void = {}
     @State private var confirmEnd = false
@@ -21,6 +23,7 @@ struct CardioFace: View {
 
     private var state: String {
         if paused { return "Paused" }
+        if locationOff { return "Location is off" }
         if waitingForGPS { return "Waiting for GPS" }
         if sprinting { return "Sprint \(completed + 1)" }
         if mode == .sprintIntervals { return completed == 0 ? "Warm-up" : "Recovery" }
