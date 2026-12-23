@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WatchTrack</title>
+<meta name="description" content="WatchTrack is an iPhone and Apple Watch app that counts your reps from the way your wrist moves, spots when the set is over and starts your rest.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#3128c4">
+<link rel="icon" href="assets/art/icon.png">
+<style>
+@font-face{font-family:Manrope;font-weight:800;src:url(assets/fonts/Manrope.woff) format("woff");font-display:swap}
+@font-face{font-family:Manrope;font-weight:600;src:url(assets/fonts/ManropeSemiBold.woff) format("woff");font-display:swap}
+@font-face{font-family:Manrope;font-weight:500;src:url(assets/fonts/ManropeMedium.woff) format("woff");font-display:swap}
+@font-face{font-family:Jersey;src:url(assets/fonts/Jersey10.woff) format("woff");font-display:swap}
+
+:root{
+  color-scheme:light;
+  --field:#3128c4; --iris:#4336ef; --lilac:#b5b1ff; --cyan:#5adfff; --coral:#ff977e;
+  --page:#f4f5ff; --ink:#131338; --soft:#565a78; --line:#d5d7ec;
+  --night:#0c0b22; --midnight:#1a192e; --gold:#ffcf48; --mint:#70e6cc; --cream:#fff3d4;
+  --gut:max(5vw,20px); --max:1240px;
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--page);color:var(--ink);font:500 17px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+h1,h2,h3,p,ul,ol,dl,dd,figure{margin:0;padding:0}
+ul,ol{list-style:none}
+img,canvas{display:block;max-width:100%}
+a{color:inherit}
+h1,h2,h3{font-weight:800;text-wrap:balance}
+h1{font-size:clamp(44px,5.35vw,88px);line-height:.98;letter-spacing:-.052em}
+h2{font-size:clamp(34px,4.3vw,64px);line-height:1.04;letter-spacing:-.045em}
+h3{font-size:clamp(21px,1.8vw,26px);line-height:1.2;letter-spacing:-.025em}
+.lead{font-size:clamp(17px,1.35vw,20px);line-height:1.5;max-width:56ch;text-wrap:pretty}
+.in{width:min(100% - 2*var(--gut),var(--max));margin-inline:auto}
+.band{padding-block:clamp(88px,11vw,168px)}
+:focus-visible{outline:3px solid var(--cyan);outline-offset:4px;border-radius:8px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:54px;padding:0 28px;border:0;border-radius:27px;font:600 17px/1 Manrope,system-ui,sans-serif;text-decoration:none;cursor:pointer;transition:transform .18s cubic-bezier(.2,.8,.3,1)}
+.btn:active{transform:scale(.97)}
+.skip{position:absolute;left:12px;top:-60px;z-index:9;background:#fff;color:var(--ink);padding:12px 18px;border-radius:12px}
+.skip:focus{top:12px}
+
+/* Devices */
+.phone{--w:300px;position:relative;flex:none;width:var(--w);padding:calc(var(--w)*.03);border-radius:calc(var(--w)*.175);background:#050510;box-shadow:inset 0 0 0 calc(var(--w)*.007) #8e8ca6,inset 0 0 0 calc(var(--w)*.013) #2a2940,0 calc(var(--w)*.1) calc(var(--w)*.2) calc(var(--w)*-.09) rgb(8 5 60/.55)}
+.phone .scr{position:relative;container-type:inline-size;aspect-ratio:1206/2622;border-radius:calc(var(--w)*.147);overflow:hidden;background:#000}
+.phone .scr::after{content:"";position:absolute;left:34.5%;top:1.5%;width:31%;height:4.1%;border-radius:99px;background:#000}
+.watch{--w:300px;position:relative;flex:none;width:var(--w);aspect-ratio:470/551}
+/* --w is the case width. The artwork also holds the band, crown guard and buttons, so it spills past the case. */
+.case{position:absolute;inset:0;border-radius:32%/28%;box-shadow:0 calc(var(--w)*.13) calc(var(--w)*.2) calc(var(--w)*-.08) rgb(5 3 45/.7)}
+.case::before{content:"";position:absolute;left:-1.28%;top:-22.5%;width:108.1%;aspect-ratio:508/800;background:var(--ultra,url(assets/art/watch-navy.svg)) center/100% 100% no-repeat}
+.look2.s,.shots:not(.i){--ultra:url(assets/art/watch-ember.svg)}
+.watch .scr{position:absolute;left:11.8%;top:10.1%;width:76.4%;aspect-ratio:410/502;border-radius:25.4%/21.6%;overflow:hidden;container-type:inline-size;background:#000}
+.scr>img,.scr>.live{position:absolute;inset:0;width:100%;height:100%}
+.duo .scr>img,.duo .scr>.live{opacity:0;transition:opacity .35s}
+.duo .scr>.on{opacity:1}
+.live canvas{position:absolute;transform:translate(-50%,-50%);left:50%}
+.live b,.live i{position:absolute;left:0;right:0;text-align:center;font-style:normal;line-height:1;transform:translateY(-50%);font-variant-numeric:tabular-nums}
+.phone .live canvas{top:47.85%;width:88.3cqw;height:88.3cqw}
+.phone .live b{top:46.6%;font-weight:800;font-size:18.4cqw;letter-spacing:-.03em;color:#101032}
+.phone .live i{top:53.7%;font-size:4.5cqw;color:#565a78}
+.phone .live.rest b{top:45.8%;font-size:12.7cqw;color:#fff}
+.phone .live.rest i{top:51.1%;font-size:4.2cqw;color:#fff}
+.watch .live canvas{top:49.5%;width:71.6cqw;height:71.6cqw}
+.watch .live{font-family:-apple-system,"SF Compact Rounded",Manrope,system-ui,sans-serif;color:#fff}
+.watch .live b{top:47.4%;font-weight:700;font-size:16.4cqw}
+.watch .live i{top:58.6%;font-size:6cqw;color:#dcdcf2}
+.watch .live.rest b{font-size:12.6cqw}
+.watch .live.rest i{top:56.6%;color:#c0c1d9}
+
+/* Hero */
+.hero{position:relative;background:var(--field);color:#fff;overflow:clip;min-height:min(100svh,1020px);display:flex;flex-direction:column}
+.hero>canvas{position:absolute;inset:0;width:100%;height:100%;max-width:none}
+nav{position:relative;z-index:3;display:flex;align-items:center;gap:clamp(18px,2.6vw,38px);padding-block:22px;font-weight:600;font-size:16px}
+nav a{text-decoration:none;padding-block:10px}
+nav a:hover{text-decoration:underline;text-underline-offset:5px}
+.brand{display:flex;align-items:center;gap:10px;margin-right:auto;font-weight:800;font-size:20px;letter-spacing:-.035em}
+.brand:hover{text-decoration:none!important}
+.brand canvas{width:34px;height:34px}
+.hero .in.body{position:relative;z-index:2;flex:1;display:grid;grid-template-columns:minmax(0,1.17fr) minmax(0,1fr);gap:20px;align-items:center;padding-bottom:56px}
+.pitch{align-self:start;padding-top:clamp(16px,3.4svh,48px)}
+.pitch .lead{margin-top:26px;color:#e2e0ff;max-width:47ch}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:32px}
+.btn.a{background:#fff;color:#2b22b8}
+.btn.b{background:#4a41dc;color:#fff}
+.hero .duo{position:relative;justify-self:end;display:flex;align-items:center;--p:clamp(230px,min(24vw,39svh),350px)}
+.hero .phone{--w:var(--p)}
+.hero .watch{--w:calc(var(--p)*.98);margin-right:calc(var(--p)*-.26);z-index:1;transform:translateY(24%)}
+.note{position:absolute;left:0;bottom:20px;font-size:14px;color:#cfccff}
+
+/* Timer against tracker */
+.pin{height:330vh;position:relative}
+.pin>div{position:sticky;top:0;height:100svh;min-height:600px;display:flex;flex-direction:column;justify-content:center;gap:clamp(20px,3.4svh,40px);padding-block:36px;overflow:clip}
+.pin h2{max-width:19ch}
+.says{position:relative;height:clamp(118px,15svh,150px)}
+.says li{position:absolute;inset:0;display:flex;align-items:center;gap:clamp(16px,2.2vw,32px);opacity:0;transition:opacity .3s}
+.says li.on{opacity:1}
+.says b{font-weight:800;font-size:clamp(58px,8.4vw,124px);line-height:1;letter-spacing:-.06em;color:var(--iris)}
+.says span{max-width:32ch;color:var(--soft)}
+#split{width:100%;height:clamp(290px,48svh,490px)}
+
+/* One set */
+.set{background:var(--lilac)}
+.set .in{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:clamp(24px,5vw,90px)}
+.set h2{grid-column:1/-1;padding-top:clamp(88px,10vw,150px);max-width:13ch}
+.stage{position:sticky;top:0;height:100svh;min-height:560px;display:flex;align-items:center;justify-content:center}
+.stage .duo{display:flex;align-items:center;--p:clamp(210px,min(23vw,36svh),330px)}
+.stage .phone{--w:var(--p)}
+.stage .watch{--w:calc(var(--p)*1.02);margin-right:calc(var(--p)*-.14);z-index:1}
+.step{min-height:92vh;display:flex;align-items:center}
+.step.long{min-height:190vh;align-items:flex-start}
+.step.long>div{position:sticky;top:38vh;margin-top:30vh;padding-bottom:12vh}
+.step h3{font-size:clamp(28px,2.9vw,42px);letter-spacing:-.04em;line-height:1.08}
+.step p{margin-top:14px;max-width:36ch;font-size:19px;color:#2c2a63}
+
+/* Counting */
+.count{background:var(--night);color:#fff}
+.count .lead{margin-top:22px;color:#c4c5e2}
+.strip{overflow-x:auto;margin-top:clamp(36px,5vw,72px)}
+.strip canvas{width:100%;min-width:980px;height:340px;max-width:none}
+.moves{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(20px,3vw,44px);margin-top:clamp(56px,7vw,104px)}
+.moves canvas{width:100%;aspect-ratio:1/.86}
+.moves p{margin-top:6px;color:#c4c5e2;font-size:16px}
+.honest{display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(24px,4vw,64px);align-items:center;margin-top:clamp(64px,8vw,120px)}
+.honest b{font-weight:800;font-size:clamp(84px,13vw,196px);line-height:.86;letter-spacing:-.07em;color:var(--cyan)}
+.honest p{max-width:52ch;color:#c4c5e2}
+.honest h3{margin-bottom:10px}
+
+/* Real gym */
+.gym .in{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:clamp(32px,6vw,110px)}
+.gym h2{grid-column:1/-1;max-width:14ch}
+.gym li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:6px 32px;padding-block:24px;border-top:1px solid var(--line)}
+.gym li:last-child{border-bottom:1px solid var(--line)}
+.gym li p{color:var(--soft);font-size:16.5px}
+.lock{position:sticky;top:max(24px,calc(50svh - 340px));justify-self:center;align-self:start}
+.lock .phone{--w:min(312px,76vw)}
+.lock .scr{background:var(--field)}
+.lock .scr::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 50% 118%,#8a83ff,#4336ef 34%,#2219a0 78%)}
+.lock time{position:absolute;top:12.5%;left:0;right:0;text-align:center;color:#fff;line-height:1.1}
+.lock time b{display:block;font-weight:600;font-size:25cqw;letter-spacing:-.05em}
+.lock time span{font-size:5.2cqw;font-weight:600}
+.cards{position:absolute;left:3.5%;right:3.5%;bottom:9%;aspect-ratio:900/392}
+.cards img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:7cqw;opacity:0;transform:translateY(5%) scale(.97);transition:opacity .22s,transform .45s cubic-bezier(.2,.9,.3,1)}
+.cards img.on{opacity:1;transform:none}
+.lock figcaption{margin-top:18px;text-align:center;font-size:15px;color:var(--soft)}
+
+/* Progress */
+.prog{background:#fff}
+.prog h2{max-width:16ch}
+.board{display:grid;grid-template-columns:minmax(0,.62fr) minmax(0,1.6fr);gap:clamp(24px,4vw,72px);margin-top:clamp(40px,5vw,76px);align-items:end}
+.read dt{font-size:15px;color:var(--soft)}
+.read dd{font-weight:800;letter-spacing:-.05em;line-height:1.05;font-size:clamp(28px,2.6vw,38px);margin-bottom:20px;font-variant-numeric:tabular-nums}
+.read dd.big{font-size:clamp(60px,7.2vw,108px);letter-spacing:-.065em;color:var(--iris)}
+.read small{font-weight:500;font-size:.42em;letter-spacing:-.01em;color:var(--soft);margin-left:.18em}
+.plot p{font-weight:600;font-size:16px;margin-bottom:4px}
+.plot canvas{width:100%;touch-action:pan-y;cursor:crosshair}
+#wt{height:clamp(220px,25vw,330px)}
+#gr{height:clamp(140px,14vw,180px)}
+.plot p+canvas+p{margin-top:18px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:44px;margin:4px 0 0;background:transparent;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:#dfe0f5}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:#dfe0f5}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;margin-top:-12px;border-radius:50%;background:#fff;border:7px solid var(--iris);box-shadow:0 3px 9px rgb(20 10 120/.25)}
+input[type=range]::-moz-range-thumb{width:17px;height:17px;border-radius:50%;background:#fff;border:7px solid var(--iris)}
+.look{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(28px,6vw,110px);align-items:center;margin-top:clamp(88px,10vw,150px)}
+.look .ring{position:relative;max-width:480px;width:100%;margin-inline:auto;aspect-ratio:1}
+.look .ring canvas{width:100%;height:100%}
+.look .ring div{position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none;line-height:1.1}
+.look .ring b{font-weight:800;font-size:clamp(40px,5vw,66px);letter-spacing:-.05em;font-variant-numeric:tabular-nums}
+.look .ring span{color:var(--soft);font-size:16px}
+.look .txt p{margin-top:16px;color:var(--soft);max-width:50ch}
+.reps{display:flex;align-items:flex-end;gap:clamp(4px,.7vw,10px);height:190px;margin-top:30px}
+.reps button{flex:1;height:100%;padding:0;border:0;background:none;cursor:pointer;display:flex;flex-direction:column;justify-content:flex-end;font:600 14px/1 Manrope,sans-serif;color:var(--soft);gap:9px}
+.reps i{display:block;border-radius:99px;background:linear-gradient(#23b7ff,#4336ef);transform-origin:bottom;transition:transform .7s cubic-bezier(.2,.9,.25,1)}
+.reps button[aria-pressed=true] i{background:linear-gradient(#ff965f,#ff5838)}
+.reps button[aria-pressed=true]{color:var(--ink)}
+.sample{margin-top:22px;font-size:14px;color:var(--soft)}
+
+/* Two looks */
+.wipe{height:340vh;position:relative}
+.wipe>div{position:sticky;top:0;height:100svh;min-height:600px;overflow:clip}
+.look2{position:absolute;inset:0;overflow:clip}
+.look2>canvas{position:absolute;inset:0;width:100%;height:100%;max-width:none;image-rendering:pixelated}
+.look2.i{background:linear-gradient(#fdfdff,#eceeff 60%,#dcdfff)}
+.look2.s{background:var(--midnight);color:var(--midnight);clip-path:inset(0 100% 0 0)}
+.look2 .in{position:relative;height:100%;display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:32px}
+.look2 .say{padding-top:clamp(48px,13svh,130px)}
+.look2 p{margin-top:18px;font-size:19px;max-width:30ch;line-height:1.45}
+.look2.s h2{font:400 clamp(64px,6.6vw,94px)/.8 Jersey,Manrope,sans-serif;letter-spacing:0}
+.look2.i h2{font-size:clamp(54px,6.9vw,108px);letter-spacing:-.06em}
+.trio{--p:clamp(160px,min(17vw,33svh),290px);position:absolute;right:5.5%;top:50%;transform:translateY(-56%);display:flex;align-items:center}
+.trio .phone{--w:var(--p)}
+.trio .watch{--w:calc(var(--p)*.98);margin-inline:calc(var(--p)*-.13);z-index:1}
+.front{z-index:2;pointer-events:none}
+
+/* Gallery */
+.shots{background:var(--midnight);color:var(--cream);transition:background .5s,color .5s;overflow:clip}
+.shots.i{background:#e6e7ff;color:var(--ink)}
+.shots .top{display:flex;flex-wrap:wrap;gap:22px 40px;align-items:center;justify-content:space-between}
+.seg{display:flex;padding:5px;border-radius:29px;background:#2c2b47}
+.i .seg{background:#cfd0f7}
+.seg button{min-height:46px;padding:0 24px;border:0;border-radius:23px;background:none;color:inherit;font:600 16px/1 Manrope,sans-serif;cursor:pointer}
+.seg [aria-pressed=true]{background:var(--gold);color:var(--midnight)}
+.i .seg [aria-pressed=true]{background:var(--iris);color:#fff}
+.rail{display:flex;align-items:center;gap:clamp(28px,3.4vw,56px);overflow-x:auto;scroll-snap-type:x proximity;margin-top:clamp(32px,4vw,56px);padding:20px var(--gut) 40px max(var(--gut),calc((100vw - var(--max))/2));scrollbar-width:none}
+.rail::-webkit-scrollbar{display:none}
+.rail li{flex:none;scroll-snap-align:center;text-align:center;font-weight:600;font-size:16px}
+.rail .phone{--w:clamp(216px,20vw,272px)}
+.rail .watch{--w:clamp(200px,17.6vw,240px);margin-inline:16px;margin-block:76px 80px}
+.rail figcaption{margin-top:22px}
+.arrows{display:flex;gap:10px;justify-content:flex-end}
+.arrows button{width:54px;height:54px;border:0;border-radius:27px;background:#2c2b47;color:inherit;cursor:pointer;display:grid;place-items:center}
+.i .arrows button{background:#cfd0f7}
+.arrows svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+
+/* Close */
+.end{position:relative;background:#241f45;color:var(--cream);overflow:clip}
+.end>canvas{position:absolute;inset:0;width:100%;height:100%;max-width:none;image-rendering:pixelated}
+.end::before{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(rgb(36 31 69/.88),rgb(36 31 69/.72) 38%,transparent 56%)}
+.end .in{position:relative;z-index:2;min-height:min(100svh,900px);padding-block:clamp(80px,12svh,140px) 44vh;text-align:center;display:flex;flex-direction:column;align-items:center}
+.end h2{font:400 clamp(58px,8vw,124px)/.86 Jersey,Manrope,sans-serif;letter-spacing:0}
+.end .lead{margin-top:20px;font-weight:600}
+.btn.g{background:var(--gold);color:var(--midnight);border-radius:0;clip-path:polygon(6px 0,calc(100% - 6px) 0,calc(100% - 6px) 6px,100% 6px,100% calc(100% - 6px),calc(100% - 6px) calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,6px calc(100% - 6px),0 calc(100% - 6px),0 6px,6px 6px);font:400 27px/1 Jersey,Manrope,sans-serif;min-height:60px;padding:0 34px;margin-top:30px}
+footer{background:#1a192e;color:#c9c3b4;font-size:15px}
+footer .in{display:flex;flex-wrap:wrap;gap:12px 40px;justify-content:space-between;padding-block:34px}
+footer a{padding-block:8px}
+
+@media(max-width:1000px){
+  .moves{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .gym .in{grid-template-columns:minmax(0,1fr)}
+  .lock{position:static}
+}
+@media(max-width:820px){
+  nav a:not(.brand):not(.keep){display:none}
+  .hero{min-height:0}
+  .hero .in.body{grid-template-columns:minmax(0,1fr);padding-bottom:236px;gap:40px}
+  .cta .btn{padding:0 20px;font-size:16px;min-height:52px}
+  .pitch{padding-top:18px}
+  .hero .duo{justify-self:center;--p:min(52vw,270px)}
+  .hero .watch{transform:translateY(8%)}
+  .set .in{display:flex;flex-direction:column;gap:0}
+  .stage{order:1;width:100%}
+  .set .steps{order:2}
+  .set h2{padding-bottom:20px}
+  .stage{height:62svh;min-height:380px;z-index:2;background:linear-gradient(var(--lilac) 90%,transparent)}
+  .stage .duo{--p:min(43vw,24svh)}
+  .step{min-height:46vh;align-items:flex-start}
+  .step:last-child{min-height:40vh}
+  .step>div{padding-top:10px}
+  .step.long{min-height:150vh}
+  .step.long>div{top:64svh;margin-top:0;padding-top:0}
+  .step p{font-size:17px}
+  .strip canvas{height:300px}
+  .honest,.board,.look{grid-template-columns:minmax(0,1fr)}
+  .board{align-items:start}
+  .read{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 16px}
+  .read div:first-child{grid-column:1/-1}
+  .gym li{grid-template-columns:minmax(0,1fr)}
+  .look2 .in{display:block}
+  .look2 .say{padding-top:56px}
+  .look2 p{font-size:17px;margin-top:12px;max-width:34ch}
+  .trio{--p:min(40vw,19svh);right:50%;top:auto;bottom:30svh;transform:translateX(50%)}
+  .trio .phone+.watch+.phone{display:none}
+  .trio .watch{margin-right:0}
+  .says li{flex-direction:column;align-items:flex-start;gap:6px;justify-content:center}
+  .says{height:140px}
+}
+@media(max-height:780px) and (min-width:821px){
+  .hero .duo{--p:clamp(210px,min(24vw,35svh),350px)}
+  .hero .in.body{padding-bottom:64px}
+  .pin h2{font-size:clamp(36px,3.7vw,50px)}
+  .look2 .say{padding-top:7svh}
+  .note{left:auto;right:0}
+  .look2 p{font-size:18px;margin-top:12px;max-width:44ch}
+}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *{transition:none!important}
+  .pin,.wipe{height:auto}
+  .pin>div,.wipe>div{position:relative;height:auto;min-height:0;padding-block:88px}
+  .wipe>div{padding:0}
+  .says{height:auto;display:grid;gap:12px}
+  .says li{position:static;opacity:1}
+  .look2{position:relative;height:100svh;min-height:640px}
+  .look2.s{clip-path:none!important}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="hero">
+  <canvas id="trace" aria-hidden="true"></canvas>
+  <nav class="in" aria-label="Main">
+    <a class="brand" href="#main"><canvas id="mark" aria-hidden="true"></canvas>WatchTrack</a>
+    <a href="#counting">Counting</a>
+    <a href="#progress">Progress</a>
+    <a href="#looks">Themes</a>
+    <a href="#screens">Screens</a>
+    <a class="keep" href="https://github.com/CHITESHVARUN10/healthTrack">GitHub</a>
+  </nav>
+  <div class="in body" id="main">
+    <div class="pitch">
+      <h1>You lift.<br>Your watch counts the reps.</h1>
+      <p class="lead">WatchTrack is an iPhone and Apple Watch app for the gym. It counts reps from the way your wrist moves, spots when the set is over and times your rest.</p>
+      <div class="cta">
+        <a class="btn a" href="#one-set">Follow one set</a>
+        <a class="btn b" href="https://github.com/CHITESHVARUN10/healthTrack">Get it on GitHub</a>
+      </div>
+    </div>
+    <div class="duo" id="heroDuo" role="img" aria-label="Apple Watch and iPhone counting a set of barbell curls together. Each rep adds a petal to a ring."></div>
+    <p class="note">Ten barbell curls, sped up. The line is wrist movement.</p>
+  </div>
+</header>
+
+<section class="pin" id="timer">
+  <div>
+    <div class="in"><h2>A timer knows you were at the gym for 47 minutes. Not what you did there.</h2></div>
+    <ul class="says in">
+      <li class="on"><b>47:00</b><span>What a workout timer keeps: a start, a stop and the minutes between.</span></li>
+      <li><b>18 sets</b><span>WatchTrack finds each set from your wrist. The gaps are your rest.</span></li>
+      <li><b>162 reps</b><span>Every rep has its own time, next to its weight. Taller bars are slower reps.</span></li>
+    </ul>
+    <div class="in"><canvas id="split" role="img" aria-label="A solid 47-minute bar splits into 18 sets, then into 162 reps across six arm exercises, each with weight and reps."></canvas></div>
+  </div>
+</section>
+
+<section class="set" id="one-set">
+  <div class="in">
+    <h2>One set, on both screens</h2>
+    <div class="steps">
+      <div class="step"><div><h3>Pick the day</h3><p>Your week is planned on the phone. Start from there or from your wrist, and both open the same workout.</p></div></div>
+      <div class="step long"><div><h3>Lift</h3><p>No button to press. Each rep adds a petal to the ring, and a slower rep draws a longer one. Keep scrolling to finish the set.</p></div></div>
+      <div class="step"><div><h3>Check the numbers</h3><p>Stop lifting and the set ends by itself. The reps are filled in and a weight is suggested. Change either one with a tap or the crown, then save.</p></div></div>
+      <div class="step"><div><h3>Rest</h3><p>The countdown starts when you save. The ring settles as the time runs out. Lift again and the next set begins.</p></div></div>
+    </div>
+    <div class="stage"><div class="duo" id="setDuo" role="img" aria-label="Apple Watch and iPhone moving through the start, lifting, saving and resting screens."></div></div>
+  </div>
+</section>
+
+<section class="count band" id="counting">
+  <div class="in">
+    <h2 style="max-width:17ch">How it tells a rep from everything else</h2>
+    <p class="lead">The watch reads its motion sensors 100 times a second. Steps have a rhythm of their own, and fiddling with the bar doesn’t repeat, so neither should count. Hands-free sets are confirmed once three reps look alike.</p>
+  </div>
+  <div class="strip" tabindex="0" role="region" aria-label="Wrist movement across one set"><canvas id="strip" role="img" aria-label="Movement trace: walking is ignored, lifting the bar off the rack is dropped, ten curls are counted with their times, putting the bar back is dropped, walking is ignored."></canvas></div>
+  <div class="in">
+    <div class="moves">
+      <div><canvas data-move="curl" aria-hidden="true"></canvas><h3>Curls</h3><p>Your forearm swings, so the watch tilts.</p></div>
+      <div><canvas data-move="press" aria-hidden="true"></canvas><h3>Presses and squats</h3><p>The watch barely tilts, but it rises and falls.</p></div>
+      <div><canvas data-move="fly" aria-hidden="true"></canvas><h3>Flys</h3><p>Your arm sweeps around you. The gyroscope feels the turn.</p></div>
+      <div><canvas data-move="row" aria-hidden="true"></canvas><h3>Seated rows</h3><p>Your wrist slides forwards and back in a line.</p></div>
+    </div>
+    <div class="honest">
+      <b>57/64</b>
+      <div><h3>exercises in the library are set up for counting</h3><p>Leg press, leg extension, leg curl, both calf raises, crunches and planks hardly move your wrist. For those, tap Start set and enter the reps yourself. You check every set before it’s saved.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="gym band">
+  <div class="in">
+    <h2>Made for how the gym really goes</h2>
+    <ul>
+      <li><h3>You walk off for water</h3><p>The watch notices your steps, so a walk between sets isn’t treated as reps.</p></li>
+      <li><h3>You re-rack and shuffle about</h3><p>For eight seconds after you save, nothing can start a new set.</p></li>
+      <li><h3>Someone’s on your bench</h3><p>Swap today’s workout on the phone. The watch starts the day you chose.</p></li>
+      <li><h3>Your phone is in the locker</h3><p>The watch saves the whole workout and syncs when the two are together again.</p></li>
+      <li><h3>The count is one off</h3><p>Correct it with a tap or a turn of the crown before you save.</p></li>
+      <li><h3>The app closes mid-workout</h3><p>Open it again and carry on with the same workout.</p></li>
+    </ul>
+    <figure class="lock">
+      <div class="phone"><div class="scr"><time><span>Wednesday 23 December</span><b>9:41</b></time>
+        <div class="cards" id="cards"><img class="on" src="assets/screens/l-imprint-lift.webp" alt="Lock Screen card showing eight reps counted on the watch"><img src="assets/screens/l-imprint-rest.webp" alt="Lock Screen card showing one minute ten of rest left"></div></div></div>
+      <figcaption>Reps and rest on the Lock Screen</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="prog band" id="progress">
+  <div class="in">
+    <h2>Watch the weight go up and the effort come down</h2>
+    <div class="board">
+      <dl class="read">
+        <div><dt id="rDate">14 December</dt><dd class="big"><span id="rKg">32.5</span><small>kg</small></dd></div>
+        <div><dt>Top set</dt><dd>8<small>reps</small></dd></div>
+        <div><dt>Estimated max</dt><dd><span id="rMax">41.2</span><small>kg</small></dd></div>
+        <div><dt>Grind at 25 kg</dt><dd><span id="rGr">33</span><small>of 100</small></dd></div>
+      </dl>
+      <div class="plot">
+        <p>Barbell curl, top weight</p>
+        <canvas id="wt" role="img" aria-label="Top weight rises from 25 kg on 26 October to 32.5 kg on 14 December."></canvas>
+        <p>Grind: how hard 25 kg felt</p>
+        <canvas id="gr" role="img" aria-label="Grind at around 25 kg falls from 78 to 33 over the same weeks."></canvas>
+        <input type="range" id="scrub" min="0" max="14" value="14" aria-label="Choose a workout">
+      </div>
+    </div>
+    <div class="look">
+      <div class="ring"><canvas id="ring" aria-hidden="true"></canvas><div><b id="ringB">3.5 s</b><span id="ringS">rep 10</span></div></div>
+      <div class="txt">
+        <h2 style="font-size:clamp(30px,3.3vw,48px)">The last reps tell you the most</h2>
+        <p>Reps slow down as you get close to your limit. WatchTrack times each one, adds your heart rate, and turns it into Grind: a score from 0 to 100 for how hard the set was. Tap a rep to find its petal.</p>
+        <div class="reps" id="reps" role="group" aria-label="Rep times in seconds"></div>
+      </div>
+    </div>
+    <p class="sample">Sample workouts from the app’s demo data.</p>
+  </div>
+</section>
+
+<section class="wipe" id="looks">
+  <div>
+    <div class="look2 i"><canvas id="bigbloom" aria-hidden="true" style="image-rendering:auto"></canvas>
+      <div class="in"><div class="say"><h2>Imprint</h2><p>Every rep is a petal. Slow reps draw longer ones, so each set leaves its own print.</p></div><div class="trio" data-look="imprint"></div></div></div>
+    <div class="look2 s" id="sb"><canvas id="ridge" aria-hidden="true"></canvas>
+      <div class="in"><div class="say"><h2>Switchback</h2><p>Every rep moves a hiker up the trail. Finish the set and you reach the flag. Rest, and you make camp.</p></div><div class="trio" data-look="switchback"></div></div>
+      <canvas id="front" class="front" aria-hidden="true"></canvas></div>
+  </div>
+</section>
+
+<section class="shots band" id="screens">
+  <div class="in top">
+    <h2>One app, two looks</h2>
+    <div class="seg" role="group" aria-label="Theme"><button aria-pressed="false" data-t="imprint">Imprint</button><button aria-pressed="true" data-t="switchback">Switchback</button></div>
+  </div>
+  <ul class="rail" id="rail" tabindex="0" aria-label="App screens"></ul>
+  <div class="in arrows"><button id="prev" aria-label="Previous screens"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button id="next" aria-label="Next screens"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
+</section>
+
+<section class="end">
+  <canvas id="camp" aria-hidden="true"></canvas>
+  <div class="in">
+    <h2>Take it to your next workout</h2>
+    <p class="lead">For iPhone with iOS 26 and Apple Watch with watchOS 26. Workouts are saved on your own devices, with no account to make.</p>
+    <a class="btn g" href="https://github.com/CHITESHVARUN10/healthTrack">Get it on GitHub</a>
+  </div>
+</section>
+<footer><div class="in"><span>WatchTrack. App screens show sample workouts.</span><a href="https://github.com/CHITESHVARUN10/healthTrack">Source and setup on GitHub</a></div></footer>
+
+<script>
+{
+const $=(s,e=document)=>e.querySelector(s), $$=(s,e=document)=>[...e.querySelectorAll(s)];
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const TAU=Math.PI*2, clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)), mix=(a,b,t)=>a+(b-a)*t, ease=t=>t*t*(3-2*t), out=t=>1-(1-t)**3;
+const part=(p,a,b)=>clamp((p-a)/(b-a));
+const REPS=[2.2,2.4,2.1,2.5,2.8,2.4,2.5,2.7,3.0,3.5];   // seconds per rep, the app's sample set
+const shot=n=>`assets/screens/${n}.webp`;
+
+/* Canvas sized to its box, in CSS pixels */
+const fit=c=>{
+  const d=Math.min(devicePixelRatio||1,2), w=c.clientWidth, h=c.clientHeight;
+  if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}
+  const g=c.getContext('2d'); g.setTransform(d,0,0,d,0,0); g.clearRect(0,0,w,h);
+  return [g,w,h,d];
+};
+
+/* ---------- The app's own drawings: petals (ImprintBloom) and the rest ring (RestRipple) ---------- */
+const INK={dark:[[96,68,255],[151,122,255],[96,186,255],[150,251,255]],light:[[21,4,113],[80,33,242],[50,90,255],[35,183,255]],
+  hot:[[166,42,16],[255,88,56],[255,150,95],[255,86,53]],pale:[[90,80,235],[122,110,255],[140,170,255],[170,225,255]]};
+const tint=(p,t)=>{const i=Math.min(2,Math.floor(t*3)),b=t*3-i;return `rgb(${p[i].map((v,k)=>Math.round(mix(v,p[i+1][k],b)))})`};
+function petal(g,dur,pitch,ink,upto=1,layers=46){
+  const len=clamp(154+(dur-2.4)*27,132,170), n=Math.ceil(layers*upto);
+  g.lineWidth=ink==='dark'?1.35:1;
+  for(let i=0;i<n;i++){
+    const t=i/(layers-1), inner=65+t*10, outer=len-34*(1-t)**1.8, br=Math.min(1,pitch/.785)*(34+16*Math.sin(t*Math.PI));
+    g.beginPath();
+    for(let k=0;k<60;k++){
+      const a=k*Math.PI/30, y=br*Math.sin(a), r=(inner+outer+(outer-inner)*Math.cos(a))/2, b=.41*(t-.5)+(r-110)*.005+Math.sin(a)*.02;
+      g.lineTo(r*Math.sin(b)+y*Math.cos(b),-r*Math.cos(b)+y*Math.sin(b));
+    }
+    g.closePath(); g.strokeStyle=tint(INK[ink],t); g.stroke();
+  }
+}
+const sprites=new Map(), BOX=[-80,-192,210,160];
+function sprite(dur,pitch,ink,s){
+  const key=[dur,pitch.toFixed(3),ink,s.toFixed(2)].join();
+  if(!sprites.has(key)){
+    const c=document.createElement('canvas'); c.width=Math.ceil(BOX[2]*s); c.height=Math.ceil(BOX[3]*s);
+    const g=c.getContext('2d'); g.scale(s,s); g.translate(-BOX[0],-BOX[1]); petal(g,dur,pitch,ink); sprites.set(key,c);
+  }
+  return sprites.get(key);
+}
+/* n may be fractional: the last petal unfolds line by line as the rep is lifted */
+function bloom(g,cx,cy,s,n,{durs=REPS,ink='dark',sel=-1,dpr=2,alpha=.86}={}){
+  const full=Math.floor(n+1e-6), f=n-full, tot=full+(f>.002?1:0), to=TAU/Math.max(6,tot);
+  const pitch=mix(TAU/Math.max(6,full),to,ease(clamp(f*2.4)));
+  g.save(); g.translate(cx,cy); g.scale(s,s);
+  if(!full){g.globalAlpha=1-f; g.setLineDash([3,10]); g.lineWidth=3; g.strokeStyle='#b5b1ff'; g.beginPath(); g.arc(0,0,139,0,TAU); g.stroke(); g.setLineDash([])}
+  for(let j=0;j<tot;j++){
+    g.save(); g.rotate(pitch*j-.22); g.globalAlpha=sel<0||sel===j?alpha:.29;
+    if(j===full) petal(g,durs[j%durs.length],to,ink,out(f));
+    else g.drawImage(sprite(durs[j%durs.length],to,sel===j?'hot':ink,s*dpr),...BOX);
+    g.restore();
+  }
+  g.restore();
+}
+function ripple(g,cx,cy,s,frac,phase=0,lines=44){
+  g.save(); g.translate(cx,cy); g.scale(s,s); g.lineWidth=1.1;
+  for(let i=0;i<=lines;i++){
+    const t=i/lines; g.beginPath();
+    for(let k=0;k<150;k++){
+      const a=k*TAU/150, r=125+frac*(23*Math.sin(10*a+3*t+phase)+14*Math.sin(3*a+5*t-phase))+8*t;
+      g.lineTo(Math.cos(a)*r,Math.sin(a)*r);
+    }
+    g.closePath(); g.strokeStyle=`rgba(${140+t*105|0},${210+40*Math.sin(3*t)|0},255,.78)`; g.stroke();
+  }
+  g.restore();
+}
+/* Contour lines under a curve, as the app draws its trends */
+function contour(g,pts,colour,{n=15,gap=3,width=3}={}){
+  if(pts.length<2)return;
+  for(let i=n;i>=0;i--){
+    g.beginPath(); for(const [x,y] of pts) g.lineTo(x,y+i*gap);
+    g.globalAlpha=i?.62*(1-i/(n+1)):1; g.lineWidth=i?1.5:width; g.strokeStyle=colour(i/n); g.lineJoin='round'; g.stroke();
+  }
+  g.globalAlpha=1;
+}
+
+/* ---------- Devices ---------- */
+const phone=x=>`<div class="phone"><div class="scr">${x}</div></div>`;
+const watch=x=>`<div class="watch"><div class="case"></div><div class="scr">${x}</div></div>`;
+const img=(n,a='',x='')=>`<img src="${shot(n)}" alt="${a}" ${x}>`;
+const face=(k,sub)=>`<div class="live ${k}" data-s="${k}">${img(k==='lift'?'@-live-blank':'@-rest-blank')}<canvas></canvas><b></b><i>${sub}</i></div>`;
+
+/* A watch and phone that always show the same moment */
+function duo(el){
+  const w=face('lift','reps')+face('rest','Rest'), p=face('lift','reps')+face('rest','rest left');
+  el.innerHTML=watch(img('w-imprint-home','','data-s="home"')+img('w-imprint-log','','data-s="log"')+w.replaceAll('@','w-imprint'))
+    +phone(img('p-imprint-today','','data-s="home"')+img('p-imprint-liveLog','','data-s="log"')+p.replace('@-live-blank','p-imprint-liveSet-blank').replace('@-rest-blank','p-imprint-liveRest-blank'));
+  $$('.live>img',el).forEach(i=>i.style.cssText='position:absolute;inset:0;width:100%;height:100%');
+  const parts=$$('[data-s]',el); let last='';
+  return ({s,reps=0,left=90,frac=1,phase=0})=>{
+    if(s!==last){parts.forEach(e=>e.classList.toggle('on',e.dataset.s===s)); last=s}
+    if(s!=='lift'&&s!=='rest')return;
+    for(const live of $$('.live.'+s,el)){
+      const [g,w,,d]=fit($('canvas',live)), onPhone=!!live.closest('.phone'), z=w/356;
+      if(!w)continue;
+      if(s==='lift'){bloom(g,w/2,w/2,z,reps,{ink:onPhone?'light':'dark',dpr:d}); if(!onPhone){g.globalAlpha=1; g.fillStyle='#000'; g.beginPath(); g.arc(w/2,w/2,w*.2,0,TAU); g.fill()}} else ripple(g,w/2,w/2,z,frac,phase,onPhone?44:34);
+      const t=s==='lift'?String(Math.floor(reps+1e-6)):`${Math.floor(left/60)}:${String(Math.floor(left%60)).padStart(2,'0')}`, b=$('b',live);
+      if(b.textContent!==t)b.textContent=t;
+    }
+  };
+}
+
+/* ---------- Only draw what's on screen ---------- */
+const scenes=[];
+const watchIO=new IntersectionObserver(es=>es.forEach(e=>{const s=scenes.find(s=>s.el===e.target); if(s){s.on=e.isIntersecting; if(s.on&&s.t0===undefined)s.t0=performance.now()}}),{rootMargin:'10% 0px'});
+const scene=(el,draw)=>{scenes.push({el,draw,on:false}); watchIO.observe(el)};
+const through=(el,extra=0)=>{const r=el.getBoundingClientRect(); return clamp(-r.top/(r.height-innerHeight+extra||1))};
+const soft=()=>{let v; return x=>v=v===undefined||still?x:Math.abs(x-v)<.0004?x:mix(v,x,.16)};
+
+/* ---------- Hero: a set on a loop, with the wrist movement running into the watch ---------- */
+{
+  const SPEED=2.15, GAP=.1, starts=[]; let T=.6;
+  for(const d of REPS){starts.push(T); T+=d/SPEED+GAP}
+  const LIFT=T+.5, LOG=LIFT+2.5, END=LOG+6.6, WALK=[LOG+1.1,LOG+5.2], WIN=15;
+  const show=duo($('#heroDuo')), cv=$('#trace'), box=$('#heroDuo .watch');
+  const wave=t=>{
+    t=((t%END)+END)%END;
+    for(let i=0;i<10;i++){const u=(t-starts[i])/(REPS[i]/SPEED); if(u>=0&&u<=1)return (1-Math.cos(TAU*u))/2*(.92+.08*Math.sin(i*2))}
+    if(t>WALK[0]&&t<WALK[1]){const e=Math.sin(Math.PI*part(t,...WALK)); return e*(.1+.09*Math.sin(t*13)+.05*Math.sin(t*26+1))}
+    return 0;
+  };
+  scene($('.hero'),(now)=>{
+    const t=still?LIFT-.1:(now/1000+starts[4])%END+0;
+    let reps=0; for(let i=0;i<10;i++) reps+=ease(clamp((t-starts[i])/(REPS[i]/SPEED)));
+    if(t<LIFT) show({s:'lift',reps}); else if(t<LOG) show({s:'log'}); else show({s:'rest',left:90-(t-LOG),frac:1-.3*part(t,LOG,END),phase:now/2600});
+
+    const [g,W,H]=fit(cv), hr=cv.getBoundingClientRect(), wr=box.getBoundingClientRect();
+    const small=W<=820, x1=small?W+6:wr.left-hr.left+wr.width*.1, cta=$('.cta').getBoundingClientRect().bottom-hr.top, amp=small?84:clamp((H-cta)*.4,60,150), base=small?H-96:cta+50+amp, px=(small?430:Math.max(700,x1))/ (WIN*.62);
+    const pts=[]; for(let x=x1;x>-10;x-=3) pts.push([x,base-amp*wave(t-(x1-x)/px)]);
+    const fade=g.createLinearGradient(0,0,x1,0); fade.addColorStop(0,'rgba(160,190,255,0)'); fade.addColorStop(.35,'rgba(150,200,255,.75)'); fade.addColorStop(1,'rgba(180,245,255,1)');
+    contour(g,pts,()=>fade,{n:18,gap:small?2.6:3.6,width:3.5});
+    g.textAlign='center'; g.fillStyle='#fff';
+    for(const lap of [0,-END]) for(let i=0;i<10;i++){
+      const mid=starts[i]+lap+REPS[i]/SPEED/2, end=starts[i]+lap+REPS[i]/SPEED, x=x1-(t-mid)*px;
+      if(t<end||x<0||x>x1)continue;
+      g.globalAlpha=clamp(x/(W*.16))*clamp((t-end)*5); g.font=`800 ${small?17:22}px Manrope,sans-serif`; g.fillText(i+1,x,base-amp*wave(mid)-14);
+    }
+    for(const lap of [0,-END]){
+      const x=x1-(t-(WALK[0]+WALK[1])/2-lap)*px; if(t<WALK[0]+lap+2.2||x<0||x>x1-(small?80:70))continue;
+      g.globalAlpha=clamp(x/(W*.2))*.95; g.font=`600 ${small?14:16}px Manrope,sans-serif`; g.fillStyle='#d6e6ff'; g.fillText('Walking, not counted',x,base-amp*.3-14);
+    }
+    g.globalAlpha=1;
+  });
+  const [g,w,,d]=fit($('#mark')); bloom(g,w/2,w/2,w/356,8,{durs:[2.4],ink:'pale',dpr:d*2,alpha:1});
+}
+
+/* ---------- 47 minutes, taken apart ---------- */
+{
+  const LIFTS=[['Barbell curl',27.5,32.5],['Hammer curl',15,17.5],['Tricep pushdown',35,40],['Overhead extension',20,25],['Single-arm extension',10,12.5],['Lateral raise',10,12.5]];
+  const TOTAL=2820, bars=[], sets=[]; let t=95, seed=7;
+  const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+  LIFTS.forEach(([,lo,hi],e)=>[10,9,8].forEach((n,s)=>{
+    const from=t; for(let r=0;r<n;r++){const d=1.9+.16*s+.95*(r/(n-1))**2+rnd()*.28; bars.push({e,s,r,n,d,at:t}); t+=d}
+    sets.push({e,s,n,kg:s?hi:lo,from,to:t}); t+=s===2?147:113+rnd()*9;
+  }));
+  const cv=$('#split'), says=$$('.says li'), move=soft();
+  scene($('.pin'),()=>{
+    const p=still?1:move(through($('.pin'))), a=ease(part(p,.14,.4)), b=ease(part(p,.52,.84)), at=p<.2?0:p<.6?1:2;
+    says.forEach((l,i)=>l.classList.toggle('on',i===at));
+    const [g,W,H]=fit(cv), small=W<640, rowH=H/6, name=small?0:W*.215, cell=(W-name)/3, top=H*.1, tall=H*.6, scale=(rowH-(small?30:15))/3.4;
+    const track=a*(1-b);
+    if(track>.01){g.globalAlpha=track; g.fillStyle='#e0e2f8'; g.beginPath(); g.roundRect(0,top,W,tall,14); g.fill()}
+    g.globalAlpha=1;
+    bars.forEach((r,i)=>{
+      const lag=b?ease(clamp(part(p,.52,.84)*1.7-.7*i/162)):0;
+      const x0=mix(i*W/162,r.at/TOTAL*W,a), w0=mix(W/162+.6,Math.max(small?.5:1.3,r.d/TOTAL*W*.92),a);
+      const step=(small?cell-12:cell*.66)/10, x2=name+cell*r.s+r.r*step, h2=r.d*scale, y2=rowH*(r.e+1)-4-h2;
+      const x=mix(x0,x2,lag), w=mix(w0,step*.66,lag), y=mix(top,y2,lag), h=mix(tall,h2,lag);
+      g.fillStyle=`rgb(${mix(67,mix(35,67,clamp((r.d-1.9)/1.6)),lag)|0},${mix(54,mix(183,54,clamp((r.d-1.9)/1.6)),lag)|0},${mix(239,250,lag)|0})`;
+      if(lag>.5||a>.5){g.beginPath(); g.roundRect(x,y,w,h,Math.min(w/2,6)); g.fill()} else g.fillRect(x,y,w,h);
+    });
+    if(a<.02){const r=document.createElement?14:0; g.globalCompositeOperation='destination-in'; g.beginPath(); g.roundRect(0,top,W,tall,r); g.fill(); g.globalCompositeOperation='source-over'}
+    g.font='600 15px Manrope,sans-serif'; g.fillStyle='#565a78';
+    const ax=(1-b)*1; if(ax>.02){g.globalAlpha=ax; g.textAlign='left'; g.fillText('0 min',0,top+tall+28); g.textAlign='right'; g.fillText('47 min',W,top+tall+28)}
+    const lab=part(p,.78,.92); if(lab>0){
+      g.globalAlpha=lab; g.textAlign='left';
+      LIFTS.forEach(([n],e)=>{if(!small){g.font='800 17px Manrope,sans-serif'; g.fillStyle='#131338'; g.fillText(n,0,rowH*(e+1)-6)}});
+      g.font=`600 ${small?12.5:14.5}px Manrope,sans-serif`;
+      if(small) LIFTS.forEach(([n,lo,hi],e)=>{g.textAlign='left'; g.fillStyle='#131338'; g.fillText(n,0,rowH*e+13); g.textAlign='right'; g.fillStyle='#565a78'; g.fillText(`${lo}, ${hi}, ${hi} kg`,W-14,rowH*e+13)});
+      else sets.forEach(s=>{const x=name+cell*s.s+cell*.066*s.n+8, y=rowH*(s.e+1); g.fillStyle='#131338'; g.fillText(`${s.kg} kg`,x,y-25); g.fillStyle='#565a78'; g.fillText(`${s.n} reps`,x,y-6)});
+    }
+    g.globalAlpha=1;
+  });
+}
+
+/* ---------- One set, driven by scroll ---------- */
+{
+  const show=duo($('#setDuo')), steps=$$('.step'), move=soft();
+  scene($('.set'),now=>{
+    const mid=innerHeight*(innerWidth<=820?.8:.55); let k=0; steps.forEach((s,i)=>{if(s.getBoundingClientRect().top<mid)k=i});
+    const r=steps[k].getBoundingClientRect(), q=clamp((mid-r.top)/r.height);
+    if(k===0) show({s:'home'});
+    if(k===1) show({s:'lift',reps:move(10*part(q,.12,.86))}); else move(k>1?10:0);
+    if(k===2) show({s:'log'});
+    if(k===3){const f=part(q,.1,.85); show({s:'rest',left:90-84*f,frac:1-.94*f,phase:still?0:now/2600})}
+  });
+}
+
+/* ---------- What the watch feels ---------- */
+{
+  const EV=[['walk',.3,6.3,'Walking','Steps, ignored'],['odd',8.3,10,'Lifting the bar out','One-off, dropped']]; let t=12.2;
+  REPS.forEach((d,i)=>{EV.push(['rep',t,t+d,i+1,d.toFixed(1)+' s']); t+=d+.14});
+  EV.push(['odd',t+2.2,t+3.9,'Putting it back','One-off, dropped'],['walk',t+5.9,t+11.9,'Walking','Steps, ignored']); const END=t+12.2;
+  const wave=t=>{for(const [k,a,b] of EV){const u=(t-a)/(b-a); if(u<0||u>1)continue;
+    if(k==='rep')return (1-Math.cos(TAU*u))/2; if(k==='odd')return Math.sin(Math.PI*u)**2*(.42+.2*Math.sin(u*11));
+    return Math.sin(Math.PI*u)**.6*(.12+.1*Math.sin(t*7.4)+.07*Math.abs(Math.sin(t*11.2)))} return 0};
+  const cv=$('#strip'); let from;
+  scene(cv,now=>{
+    from??=now; const head=still?END:END*ease(clamp((now-from-300)/6500)), [g,W,H,d]=fit(cv), pad=Math.max(20,(W-1240)/2), X=t=>pad+(W-2*pad)*t/END, base=H*.72, amp=H*.36;
+    for(const [k,a,b,name,note] of EV){
+      const n=Math.max(2,Math.ceil((X(b)-X(a))/2)), pts=[]; for(let i=0;i<=n;i++){const u=mix(a,b,i/n); if(u>head)break; pts.push([X(u),base-amp*wave(u)])}
+      if(!pts.length)continue;
+      const rep=k==='rep', f=clamp((head-b)*1.6+.4)*(head>=b?1:0), x=(X(a)+X(b))/2;
+      contour(g,pts,q=>rep?tint(INK.dark,1-q):'#5d5f86',{n:rep?13:7,gap:3.4,width:rep?3.5:2.5});
+      g.textAlign='center'; g.globalAlpha=f;
+      if(rep){g.fillStyle='#fff'; g.font=`800 26px Manrope,sans-serif`; g.fillText(name,x,base-amp-20-10*(1-f)); g.fillStyle='#96fbff'; g.font='600 14px Manrope,sans-serif'; g.fillText(note,x,base+74)}
+      else{g.fillStyle='#dcdcf2'; g.font='600 15px Manrope,sans-serif'; g.fillText(name,x,base+50); g.fillStyle='#9c9ebf'; g.fillText(note,x,base+72)}
+      g.globalAlpha=1;
+    }
+    if(head<END){g.fillStyle='#fff'; g.beginPath(); g.arc(X(head),base-amp*wave(head),6,0,TAU); g.fill()}
+  });
+}
+
+/* ---------- Four movements, as long exposures of the watch ---------- */
+{
+  const POSE={
+    curl:u=>{const a=mix(.95,-.95,u); return [-.42+.72*Math.cos(a),.72*Math.sin(a),a,1,[-.42,0]]},
+    press:u=>[0,mix(.52,-.52,u),0,1,[0,mix(1.1,.35,u)]],
+    fly:u=>{const a=mix(-2.72,-.42-1,u)+.55; return [.02+.86*Math.cos(a)*.98,.5+.86*Math.sin(a)*.74,a+Math.PI/2,1,[.02,.5]]},
+    row:u=>[mix(.62,-.5,u),.02,0,1,[mix(1.25,.3,u)-1.9,.02]]
+  };
+  const glyph=(g,x,y,a,s)=>{g.save(); g.translate(x,y); g.rotate(a); g.beginPath(); g.roundRect(-.16*s,-.19*s,.32*s,.38*s,.1*s); g.restore()};
+  $$('[data-move]').forEach((cv,k)=>scene(cv,now=>{
+    const kind=cv.dataset.move, pose=POSE[kind], [g,W,H]=fit(cv), s=Math.min(W,H)*.64, u=still?.62:(1-Math.cos(now/1000*TAU/(2.6+k*.22)))/2;
+    g.translate(W/2,H/2);
+    for(let i=0;i<40;i++){
+      const q=i/39,[x,y,a,,j]=pose(q), near=Math.exp(-(((q-u)*7)**2));
+      g.strokeStyle=tint(INK.dark,q); g.lineWidth=1.15+near; g.globalAlpha=.3+.6*near;
+      glyph(g,x*s,y*s,a,s); g.stroke();
+      if((kind==='curl'||kind==='fly')&&i%3===0){g.globalAlpha*=.5; g.beginPath(); g.moveTo(j[0]*s,j[1]*s); g.lineTo(x*s,y*s); g.stroke()}
+    }
+    const [x,y,a]=pose(u); g.globalAlpha=1; glyph(g,x*s,y*s,a,s); g.fillStyle='#0c0b22'; g.fill(); g.lineWidth=3; g.strokeStyle='#fff'; g.stroke();
+    if(kind==='curl'||kind==='fly'){const j=pose(u)[4]; g.fillStyle='#fff'; g.beginPath(); g.arc(j[0]*s,j[1]*s,5,0,TAU); g.fill()}
+  }));
+}
+
+/* ---------- Lock Screen card ---------- */
+if(!still){const c=$$('#cards img'); let i=0; setInterval(()=>{c[i].classList.remove('on'); i=1-i; c[i].classList.add('on')},3600)}
+
+/* ---------- Progress ---------- */
+{
+  const KG=[25,25,25,27.5,27.5,27.5,27.5,30,30,30,30,32.5,32.5,32.5,32.5], GR=[78,70,70,55,59,53,50,46,51,47,42,38,41,36,33];
+  const day=i=>new Date(2026,9,26+Math.floor(i/2)*7+(i%2)*3), long=i=>day(i).toLocaleDateString('en-GB',{day:'numeric',month:'long'});
+  const wt=$('#wt'), gr=$('#gr'), scrub=$('#scrub'); let pick=14, glide=14;
+  const set=i=>{pick=i; scrub.value=i; scrub.setAttribute('aria-valuetext',`${long(i)}, ${KG[i]} kg, Grind ${GR[i]}`); $('#rDate').textContent=long(i); $('#rKg').textContent=KG[i]; $('#rMax').textContent=(KG[i]*(1+8/30)).toFixed(1); $('#rGr').textContent=GR[i]};
+  scrub.addEventListener('input',()=>set(+scrub.value));
+  const PADL=34, PADR=22;
+  for(const c of [wt,gr]) for(const ev of ['pointerdown','pointermove']) c.addEventListener(ev,e=>{if(ev==='pointermove'&&e.pointerType==='touch'&&!e.buttons)return; const r=c.getBoundingClientRect(); set(Math.round(clamp((e.clientX-r.left-PADL)/(r.width-PADL-PADR))*14))});
+  const chart=(cv,data,lo,hi,ticks,grow,cols)=>{
+    const [g,W,H]=fit(cv), X=i=>PADL+(W-PADL-PADR)*i/14, Y=v=>18+(H-74)*(1-(v-lo)/(hi-lo)), val=q=>{const i=Math.min(13,Math.floor(q)); return mix(data[i],data[i+1],ease(clamp((q-i)*(data===KG?1.6:1)-(data===KG?.3:0))))};
+    g.font='500 13px Manrope,sans-serif'; g.textAlign='left';
+    for(const v of ticks){g.fillStyle='#7d80a0'; g.fillText(v,0,Y(v)+4); g.fillStyle='#e8e9f7'; g.fillRect(PADL-6,Y(v),W-PADL+6,1)}
+    const pts=[], end=14*grow; for(let q=0;q<=end+.001;q+=.05) pts.push([X(q),Y(val(Math.min(14,q)))]);
+    const f=g.createLinearGradient(PADL,0,W,0); f.addColorStop(0,cols[0]); f.addColorStop(1,cols[1]);
+    contour(g,pts,q=>q?f:cols[0],{n:14,gap:2.8,width:4});
+    data.forEach((v,i)=>{if(i>end)return; g.beginPath(); g.arc(X(i),Y(v),4.5,0,TAU); g.fillStyle='#fff'; g.fill(); g.lineWidth=2.5; g.strokeStyle=cols[0]; g.stroke()});
+    if(grow>=1){const x=X(glide), y=Y(val(glide)); g.setLineDash([3,6]); g.lineWidth=1.5; g.strokeStyle='#8a8cb0'; g.beginPath(); g.moveTo(x,6); g.lineTo(x,H-26); g.stroke(); g.setLineDash([]); g.beginPath(); g.arc(x,y,10,0,TAU); g.fillStyle='#fff'; g.fill(); g.lineWidth=5; g.strokeStyle=cols[0]; g.stroke()}
+    g.fillStyle='#7d80a0'; [[0,'26 Oct','left'],[6,'16 Nov','center'],[14,'14 Dec','right']].forEach(([i,s,a])=>{g.textAlign=a; g.fillText(s,X(i),H-4)});
+  };
+  let from;
+  scene(wt,now=>{from??=now; const grow=still?1:ease(clamp((now-from-150)/1700)); glide=still?pick:Math.abs(pick-glide)<.01?pick:mix(glide,pick,.22);
+    chart(wt,KG,23.5,33,[25,27.5,30,32.5],grow,['#4336ef','#23b7ff']); chart(gr,GR,25,82,[40,60,80],grow,['#e0503a','#ff965f'])});
+  set(14);
+
+  const reps=$('#reps'), ring=$('#ring'); let sel=9;
+  reps.innerHTML=REPS.map((d,i)=>`<button aria-pressed="${i===9}" aria-label="Rep ${i+1}, ${d} seconds"><i style="height:${d/3.5*160}px"></i>${i+1}</button>`).join('');
+  const buttons=$$('button',reps), paint=()=>{const [g,w,,d]=fit(ring); if(w)bloom(g,w/2,w/2,w/356,10,{ink:'light',sel,dpr:d})};
+  const choose=i=>{sel=i; buttons.forEach((b,k)=>b.setAttribute('aria-pressed',k===i)); $('#ringB').textContent=REPS[i].toFixed(1)+' s'; $('#ringS').textContent='rep '+(i+1); paint()};
+  buttons.forEach((b,i)=>{b.addEventListener('click',()=>choose(i)); b.addEventListener('pointerenter',e=>e.pointerType==='mouse'&&choose(i))});
+  ring.addEventListener('click',e=>{const r=ring.getBoundingClientRect(), a=Math.atan2(e.clientX-r.left-r.width/2,-(e.clientY-r.top-r.height/2)); choose(((Math.round((a+.12)/(TAU/10))%10)+10)%10)});
+  const ringRO=new ResizeObserver(paint); ringRO.observe(ring);
+}
+
+/* ---------- Imprint wiped away by Switchback ---------- */
+$$('.trio').forEach(t=>{const n=t.dataset.look; t.innerHTML=phone(img(`p-${n}-liveSet`,`${n} live set on iPhone`))+watch(img(`w-${n}-${n==='imprint'?'live':'rest'}`,`${n} on Apple Watch`))+phone(img(`p-${n}-exercise`,`${n} strength trend on iPhone`))});
+const art=n=>{const i=new Image(); i.src=`assets/art/${n}.png`; return i};
+const ridgeArt=art('ridge-wide'), hikerArt=art('hiker'), campArt=art('camp-wide'), fireArt=art('campfire');
+/* Same trail line as the app (TrailScene), continued over the extra hill to the left */
+const trail=X=>{let x=X-160; if(x<0){x=-x; if(x>80)x=160-x} return Math.floor(193-31*clamp((x-20)/110)+2*Math.sin(x*.086))};
+const pixels=(cv,show,bottom=209)=>{const W=cv.clientWidth,H=cv.clientHeight, s=Math.max(W/316,H/show), w=Math.ceil(W/s), h=Math.ceil(H/s); if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h} const g=cv.getContext('2d'); g.imageSmoothingEnabled=false; g.clearRect(0,0,w,h); return [g,w,h,316-w,bottom-h]};
+{
+  const back=$('#ridge'), front=$('#front'), layer=$('#sb'), big=$('#bigbloom'), move=soft();
+  const JIT=[0,2,1,3,1,0,2,3,1,2,0,3,2,1,3,0,1,2];
+  scene($('.wipe'),()=>{
+    const p=still?1:move(through($('.wipe'))), k=part(p,.2,.68), W=layer.clientWidth, H=layer.clientHeight;
+    if(!still){
+      const rows=18, h=H/rows, b=Math.max(18,h*.8), x=-4*b+(W+5*b)*ease(k); let poly='0 0';
+      for(let r=0;r<rows;r++){const e=Math.round(clamp(x+JIT[r]*b,0,W)); poly+=`,${e}px ${r*h}px,${e}px ${(r+1)*h+.5}px`}
+      layer.style.clipPath=k>=1?'none':k<=0?'inset(0 100% 0 0)':`polygon(${poly},0 100%)`;
+    }
+    if(k<1){const [g,w,hh,d]=fit(big), s=Math.max(w,hh)/356*.92; g.globalAlpha=.13; g.translate(w*.98,hh*.98); g.rotate(p*1.2); bloom(g,0,0,s,10,{ink:'light',dpr:Math.min(1,d),alpha:.16})}
+    if(k>0||still){
+      let [g,w,h,ox,oy]=pixels(back,W>820?188:209); g.drawImage(ridgeArt,-ox,-oy);
+      [g,w,h,ox,oy]=pixels(front,W>820?188:209);
+      g.save(); g.beginPath(); g.moveTo(0,h); for(let x=0;x<=w;x++)g.lineTo(x,trail(x+ox)-oy); g.lineTo(w,h); g.clip(); g.drawImage(ridgeArt,-ox,-oy); g.restore();
+      const X=Math.round(mix(ox+14,277,ease(still?1:part(p,.34,.95)))); g.drawImage(hikerArt,X-ox-16,trail(X)-oy-26);
+    }
+  });
+  const camp=$('#camp');
+  scene($('.end'),now=>{let [g,w,h,ox,oy]=pixels(camp,196,222); if(w<200)ox=52; g.drawImage(campArt,-ox,-oy); const c=Math.round(w/2)-52; g.drawImage(fireArt,c,189-oy-56);
+    if(still)return; g.fillStyle='#ffd873'; for(let i=0;i<7;i++){const t=(now/2600+i/7)%1; g.globalAlpha=1-t; g.fillRect(c+53+Math.round(Math.sin(i*4+t*5)*4),Math.round(189-oy-24-t*34),1,1)} g.globalAlpha=1});
+}
+
+/* ---------- Gallery ---------- */
+{
+  const LIST=[['p','today','Today'],['w','home','Start from the watch'],['p','exercise','Strength trend'],['w','log','Check the set'],['p','steps','Steps'],['p','routeReplay','Replay a run'],['w','run','Outdoor run'],['p','liveRest','Rest'],['w','rest','Rest on the watch'],['p','visits','History'],['p','progress','Every lift'],['p','cardio','Cardio']];
+  const rail=$('#rail'), sec=$('.shots');
+  rail.innerHTML=LIST.map(([d,n,c])=>`<li><figure>${(d==='p'?phone:watch)(img(`${d}-switchback-${n}`,`${c} screen`,`data-n="${d}|${n}" loading="lazy" decoding="async"`))}<figcaption>${c}</figcaption></figure></li>`).join('');
+  $$('.seg button').forEach(b=>b.addEventListener('click',()=>{
+    const t=b.dataset.t; $$('.seg button').forEach(o=>o.setAttribute('aria-pressed',o===b)); sec.classList.toggle('i',t==='imprint');
+    $$('img',rail).forEach(i=>{const [d,n]=i.dataset.n.split('|'); i.src=shot(`${d}-${t}-${n}`)});
+  }));
+  const go=k=>rail.scrollBy({left:k*rail.clientWidth*.7,behavior:still?'auto':'smooth'});
+  $('#prev').addEventListener('click',()=>go(-1)); $('#next').addEventListener('click',()=>go(1));
+  rail.addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault(); go(e.key==='ArrowRight'?1:-1)}});
+}
+
+const frame=now=>{for(const s of scenes) if(s.on) s.draw(now); requestAnimationFrame(frame)};
+requestAnimationFrame(frame);
+/* Decode the device screens early so the first swap doesn't stutter. */
+addEventListener('load',()=>$$('.duo img,.trio img').forEach(i=>i.decode().catch(()=>{})));
+}
+</script>
+</body>
+</html>
