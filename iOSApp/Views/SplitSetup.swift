@@ -348,8 +348,10 @@ private struct CustomExerciseForm: View {
             Section {
                 Picker("Wrist motion", selection: $pattern) {
                     Text("Curl or extension").tag(MotionPattern.elbowHinge)
-                    Text("Raise or fly").tag(MotionPattern.shoulderArc)
-                    Text("Press or row").tag(MotionPattern.linearPush)
+                    Text("Raise or dumbbell fly").tag(MotionPattern.shoulderArc)
+                    Text("Cable or machine fly").tag(MotionPattern.horizontalArc)
+                    Text("Press, pulldown or bent-over row").tag(MotionPattern.linearPush)
+                    Text("Seated row").tag(MotionPattern.horizontalPull)
                     Text("Squat or hinge").tag(MotionPattern.wholeBody)
                     Text("Stationary").tag(MotionPattern.stationary)
                 }

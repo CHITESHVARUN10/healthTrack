@@ -36,6 +36,10 @@ public enum MotionPattern: String, Codable, CaseIterable, Sendable {
     case linearPush
     /// Whole body moves the wrist (squats, deadlifts, lunges).
     case wholeBody
+    /// Arm sweeps around a vertical axis (cable fly, pec deck). Gravity barely moves; the gyroscope sees it.
+    case horizontalArc
+    /// Wrist slides forwards and back (seated cable row, face pull). Seen as travel across gravity.
+    case horizontalPull
     /// Little wrist movement (leg machines, crunches). Reps must be entered manually.
     case stationary
 

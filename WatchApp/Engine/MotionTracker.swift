@@ -42,9 +42,10 @@ nonisolated final class MotionTracker: @unchecked Sendable {
     var isAvailable: Bool { manager.isDeviceMotionAvailable }
 
     /// Starts (or restarts) counting for a fresh set with settings tuned for this movement.
-    func arm(for pattern: MotionPattern) {
+    func arm(for exercise: ExerciseDefinition) {
+        let configuration = RepDetector.Configuration.tuned(for: exercise)
         serial.async {
-            self.detector = RepDetector(configuration: .tuned(for: pattern))
+            self.detector = RepDetector(configuration: configuration)
             self.paused = false
         }
         guard manager.isDeviceMotionAvailable, !manager.isDeviceMotionActive else { return }
@@ -89,7 +90,8 @@ nonisolated final class MotionTracker: @unchecked Sendable {
         guard !paused else { return }
         let sample = MotionSample(time: motion.timestamp,
                                   gravity: SIMD3(motion.gravity.x, motion.gravity.y, motion.gravity.z),
-                                  userAcceleration: SIMD3(motion.userAcceleration.x, motion.userAcceleration.y, motion.userAcceleration.z))
+                                  userAcceleration: SIMD3(motion.userAcceleration.x, motion.userAcceleration.y, motion.userAcceleration.z),
+                                  rotationRate: SIMD3(motion.rotationRate.x, motion.rotationRate.y, motion.rotationRate.z))
         for event in detector.process(sample) {
             let mapped: MotionEvent
             switch event {

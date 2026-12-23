@@ -108,11 +108,33 @@ public enum LiveCommand: Codable, Hashable, Sendable {
     case endWorkout
 }
 
+/// "Start this day on the watch", sent by the phone together with its copy of the split, so the watch starts the
+/// day the phone showed (including a swap made a moment ago) rather than working it out from data that may not
+/// have synced yet.
+public struct StartRequest: Codable, Hashable, Sendable {
+    public var id: UUID
+    public var requestedAt: Date
+    public var split: SplitRecord?
+    public var dayID: UUID?
+
+    public init(id: UUID = UUID(), requestedAt: Date = .now, split: SplitRecord?, dayID: UUID?) {
+        self.id = id
+        self.requestedAt = requestedAt
+        self.split = split
+        self.dayID = dayID
+    }
+
+    /// Requests are only acted on for a couple of minutes (application context is kept by the system).
+    public var isFresh: Bool { Date.now.timeIntervalSince(requestedAt) < 120 }
+}
+
 public enum LiveMessage: Codable, Hashable, Sendable {
     case snapshot(LiveSnapshot)
     case command(LiveCommand)
     /// Sent once by the watch when the workout ends, so the phone can close its live screen.
     case ended(sessionID: UUID)
+    /// Phone → watch: start this day.
+    case start(StartRequest)
 
     public func encoded() throws -> Data { try JSONEncoder().encode(self) }
     public static func decode(_ data: Data) throws -> LiveMessage { try JSONDecoder().decode(LiveMessage.self, from: data) }

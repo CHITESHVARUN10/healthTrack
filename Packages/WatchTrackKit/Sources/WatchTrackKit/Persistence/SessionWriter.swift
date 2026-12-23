@@ -139,6 +139,10 @@ public struct TrainingQueries {
         try? context.fetch(FetchDescriptor<TrainingSplit>(predicate: #Predicate { $0.isActive })).first
     }
 
+    public func split(id: UUID) -> TrainingSplit? {
+        try? context.fetch(FetchDescriptor<TrainingSplit>(predicate: #Predicate { $0.id == id })).first
+    }
+
     /// Built-ins plus custom exercises.
     public func allExercises() -> [ExerciseDefinition] {
         let custom = (try? context.fetch(FetchDescriptor<CustomExercise>()))?.map(\.definition) ?? []

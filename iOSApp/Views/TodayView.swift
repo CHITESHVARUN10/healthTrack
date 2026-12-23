@@ -51,7 +51,7 @@ struct TodayView: View {
                                 if day.id == suggested?.id {
                                     Button(starting ? "Opening watch…" : "Start on Watch", systemImage: "applewatch") {
                                         starting = true
-                                        Task { await live.startOnWatch(firstLift: first?.id); starting = false }
+                                        Task { await live.startOnWatch(firstLift: first?.id, day: day, split: split); starting = false }
                                     }.buttonStyle(LiftButton()).disabled(starting)
                                 } else {
                                     Text("Choose this day on your watch to start it there.").printHint()
@@ -106,7 +106,7 @@ struct TodayView: View {
                                 if day?.id == suggested?.id {
                                     Button(starting ? "Opening watch…" : "Start on watch", systemImage: "applewatch") {
                                         starting = true
-                                        Task { await live.startOnWatch(); starting = false }
+                                        Task { await live.startOnWatch(day: day, split: split); starting = false }
                                     }.buttonStyle(LiftButton()).disabled(starting)
                                 } else {
                                     Text("To start this day on your watch, use Choose day there.")

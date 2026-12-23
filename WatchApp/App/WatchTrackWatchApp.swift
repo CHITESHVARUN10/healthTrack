@@ -45,7 +45,11 @@ final class WatchAppModel {
         let sync = SyncEngine.shared
         sync.onProfile = { [weak self] profile in self?.profile = profile }
         sync.onLiveMessage = { [weak self] message in
-            if case .command(let command) = message { self?.strength.handle(command) }
+            switch message {
+            case .command(let command): self?.strength.handle(command)
+            case .start(let request): self?.receive(start: request)
+            default: break
+            }
         }
         sync.activate(container: container)
         TrainingQueries(context: container.mainContext).backfillDayIDs()
@@ -68,8 +72,40 @@ final class WatchAppModel {
 
     var queries: TrainingQueries { TrainingQueries(context: container.mainContext) }
 
-    /// Starts today's suggested day (used when the phone launches the watch app).
+    /// The phone's latest "start this day", kept briefly so the launch from the phone can use it.
+    private var startRequest: StartRequest?
+    private static let usedStartKey = "start.lastUsedRequest"
+
+    /// A start request from the phone: bring the split up to date with the phone's copy (so a swap made a moment
+    /// ago counts), then start that day. Each request is used once; old ones (kept by the system) are ignored.
+    func receive(start request: StartRequest) {
+        guard request.isFresh, UserDefaults.standard.string(forKey: Self.usedStartKey) != request.id.uuidString else { return }
+        if let split = request.split { _ = try? SyncApplier(context: container.mainContext).apply(.split(split)) }
+        startRequest = request
+        Task { await startRequested() }
+    }
+
+    private func startRequested() async {
+        guard let request = startRequest, request.isFresh else { return }
+        let split = request.split.flatMap { record in queries.split(id: record.id) } ?? queries.activeSplit()
+        let day = request.dayID.flatMap { id in split?.days.first { $0.id == id } } ?? split.flatMap(queries.suggestedDay(for:))
+        // A start already under way (a tap on the watch) finishes first.
+        for _ in 0..<100 where strength.isStarting { try? await Task.sleep(for: .milliseconds(100)) }
+        if strength.isActive {
+            // Already started from the watch, maybe before the swap arrived: follow the phone while nothing is logged.
+            if let day, let split { strength.switchDay(to: day, split: split) }
+        } else {
+            await strength.start(day: day, split: split)
+        }
+        startRequest = nil
+        UserDefaults.standard.set(request.id.uuidString, forKey: Self.usedStartKey)
+    }
+
+    /// Starts the day the phone asked for, or today's suggested day (used when the phone launches the watch app).
+    /// The phone's request travels separately from the launch, so wait a moment for it before choosing alone.
     func startSuggestedWorkout() async {
+        for _ in 0..<15 where startRequest == nil && !strength.isActive { try? await Task.sleep(for: .milliseconds(200)) }
+        if startRequest != nil { await startRequested(); return }
         let split = queries.activeSplit()
         let day = split.flatMap(queries.suggestedDay(for:))
         await strength.start(day: day, split: split)

@@ -260,3 +260,133 @@ private func add(_ gate: inout SetStartGate, _ rep: SetStartGate.Rep) -> Bool { 
                                             unit: .kg, step: 5) == 60)
     }
 }
+
+/// Flys and seated rows barely change the gravity the watch feels, so they need the gyroscope and horizontal travel.
+@Suite struct HorizontalMovementTests {
+    /// Still → reps → still at 100 Hz, with sensor noise on every channel. `shape` gets the fraction through the
+    /// current rep and the rep's length, and returns (gravity, user acceleration in g, rotation rate in rad/s).
+    static func samples(reps: Int, duration: Double, pause: Double = 0.4, restBefore: Double = 3, restAfter: Double = 8,
+                        seed: UInt64 = 5,
+                        shape: (Double?, Double) -> (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)) -> [MotionSample] {
+        var rng = SplitMix(seed: seed)
+        var out: [MotionSample] = []
+        var t = 0.0
+        func emit(_ u: Double?) {
+            let (g, a, w) = shape(u, duration)
+            func n(_ s: Double) -> SIMD3<Double> { SIMD3(rng.gauss(), rng.gauss(), rng.gauss()) * s }
+            out.append(MotionSample(time: t, gravity: g + n(0.01), userAcceleration: a + n(0.02), rotationRate: w + n(0.02)))
+            t += 0.01
+        }
+        for _ in 0..<Int(restBefore * 100) { emit(nil) }
+        for _ in 0..<reps {
+            let n = Int(duration * 100)
+            for i in 0..<n { emit(Double(i) / Double(n)) }
+            for _ in 0..<Int(pause * 100) { emit(nil) }
+        }
+        for _ in 0..<Int(restAfter * 100) { emit(nil) }
+        return out
+    }
+
+    /// The watch sits at an odd angle on the wrist; gravity stays put in its frame during a fly.
+    static let down = SIMD3<Double>(0.35, -0.25, -0.9) / (0.35 * 0.35 + 0.25 * 0.25 + 0.81).squareRoot()
+    static let across: SIMD3<Double> = {
+        let v = SIMD3<Double>(1, 0, 0) - down * down.x
+        return v / (v * v).sum().squareRoot()
+    }()
+    static let radial = SIMD3(down.y * across.z - down.z * across.y, down.z * across.x - down.x * across.z,
+                              down.x * across.y - down.y * across.x)
+
+    /// Fly: the hand swings `sweep` radians around the shoulder on a 0.55 m arm, out and back.
+    static func fly(sweep: Double) -> (Double?, Double) -> (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>) {
+        { u, T in
+            guard let u else { return (down, .zero, .zero) }
+            let w = 2 * Double.pi / T
+            let rate = sweep / 2 * w * sin(w * u * T)          // θ'
+            let accel = sweep / 2 * w * w * cos(w * u * T)     // θ''
+            let a = (across * (0.55 * accel) - radial * (0.55 * rate * rate)) / 9.81
+            return (down, a, down * rate)
+        }
+    }
+
+    /// Row: the wrist slides `distance` metres towards the body and back, forearm level.
+    static func row(distance: Double) -> (Double?, Double) -> (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>) {
+        { u, T in
+            guard let u else { return (down, .zero, .zero) }
+            let w = 2 * Double.pi / T
+            return (down, across * (distance / 2 * w * w * cos(w * u * T) / 9.81), .zero)
+        }
+    }
+
+    @Test func cableFlysCount() {
+        for (sweep, duration) in [(1.2, 2.2), (0.8, 1.8), (1.4, 3.2)] {
+            let samples = Self.samples(reps: 10, duration: duration, shape: Self.fly(sweep: sweep))
+            let (detector, events) = run(samples, config: .tuned(for: .horizontalArc))
+            #expect(detector.repCount == 10, "sweep \(sweep) over \(duration)s")
+            #expect(events.contains { if case .setEnded = $0 { true } else { false } })
+        }
+    }
+
+    /// What went wrong in the gym: counted as a raise, the same flys are mostly invisible.
+    @Test func flysWereInvisibleAsARaise() {
+        let samples = Self.samples(reps: 10, duration: 2.2, shape: Self.fly(sweep: 1.2))
+        let (detector, _) = run(samples, config: .tuned(for: .shoulderArc))
+        #expect(detector.repCount < 5)
+    }
+
+    @Test func seatedRowsCount() {
+        for (distance, duration) in [(0.4, 2.2), (0.28, 1.8), (0.45, 3.0)] {
+            let samples = Self.samples(reps: 10, duration: duration, shape: Self.row(distance: distance))
+            let (detector, _) = run(samples, config: .tuned(for: .horizontalPull))
+            #expect(detector.repCount == 10, "\(distance) m over \(duration)s")
+        }
+    }
+
+    /// First rep from a standstill counts too (the set screen shows it from rep 1).
+    @Test func firstFlyCounts() {
+        let samples = Self.samples(reps: 3, duration: 2.0, restAfter: 0.5, shape: Self.fly(sweep: 1.1))
+        let (detector, _) = run(samples, config: .tuned(for: .horizontalArc))
+        #expect(detector.repCount == 3)
+    }
+
+    @Test func shrugsCount() {
+        let shrug: (Double?, Double) -> (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>) = { u, T in
+            guard let u else { return (SIMD3(0, 0, -1), .zero, .zero) }
+            let w = 2 * Double.pi / T
+            return (SIMD3(0, 0, -1), SIMD3(0, 0, 0.07 / 2 * w * w * cos(w * u * T) / 9.81), .zero)
+        }
+        let samples = Self.samples(reps: 12, duration: 1.5, pause: 0.3, shape: shrug)
+        let exercise = ExerciseCatalog.definition(for: "shrug")!
+        let (detector, _) = run(samples, config: .tuned(for: exercise))
+        #expect(detector.repCount == 12)
+    }
+
+    @Test func stillnessIsNotReps() {
+        let samples = Self.samples(reps: 0, duration: 1, restBefore: 30, restAfter: 0) { _, _ in (Self.down, .zero, .zero) }
+        for pattern in [MotionPattern.horizontalArc, .horizontalPull] {
+            #expect(run(samples, config: .tuned(for: pattern)).0.repCount == 0, "\(pattern)")
+        }
+    }
+
+    /// Walking with the arm swinging: the gyroscope and horizontal travel both move, but heel strikes give it away.
+    @Test func walkingIsNotFlysOrRows() {
+        var rng = SplitMix(seed: 9)
+        var samples: [MotionSample] = []
+        for i in 0..<(30 * 100) {
+            let t = Double(i) / 100
+            let w = 2 * Double.pi / 1.1
+            let swing = 0.45 * sin(w * t)
+            let g = SIMD3(-cos(swing), 0.05, -sin(swing))
+            let tangent = SIMD3(sin(swing), 0, -cos(swing))
+            let phase = t.truncatingRemainder(dividingBy: 0.55)
+            let jolt = phase < 0.04 ? -0.3 : 0
+            let a = g * jolt + tangent * (0.6 * -0.45 * w * w * sin(w * t) / 9.81) + SIMD3(rng.gauss(), rng.gauss(), rng.gauss()) * 0.02
+            // Swing about y, plus the body turning a little with each stride.
+            let rotation = SIMD3(0, 0.45 * w * cos(w * t), 0) + g * (0.25 * cos(w * t))
+            samples.append(MotionSample(time: t, gravity: g, userAcceleration: a, rotationRate: rotation))
+        }
+        for pattern in [MotionPattern.horizontalArc, .horizontalPull] {
+            let (detector, _) = run(samples, config: .tuned(for: pattern))
+            #expect(detector.repCount == 0, "\(pattern)")
+        }
+    }
+}

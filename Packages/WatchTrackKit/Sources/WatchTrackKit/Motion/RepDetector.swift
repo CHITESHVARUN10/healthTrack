@@ -1,15 +1,19 @@
 import Foundation
 
-/// One device-motion sample. On the watch this comes from `CMDeviceMotion` (gravity and user acceleration in g).
+/// One device-motion sample. On the watch this comes from `CMDeviceMotion` (gravity and user acceleration in g,
+/// bias-corrected rotation rate in rad/s, all in the watch's own frame).
 public struct MotionSample: Sendable, Hashable {
     public var time: TimeInterval
     public var gravity: SIMD3<Double>
     public var userAcceleration: SIMD3<Double>
+    public var rotationRate: SIMD3<Double>
 
-    public init(time: TimeInterval, gravity: SIMD3<Double>, userAcceleration: SIMD3<Double>) {
+    public init(time: TimeInterval, gravity: SIMD3<Double>, userAcceleration: SIMD3<Double>,
+                rotationRate: SIMD3<Double> = .zero) {
         self.time = time
         self.gravity = gravity
         self.userAcceleration = userAcceleration
+        self.rotationRate = rotationRate
     }
 }
 
@@ -35,14 +39,16 @@ public enum RepDetectorEvent: Sendable, Hashable {
 
 /// Counts reps from wrist motion and notices when a set is over.
 ///
-/// **Two signals at once.** Most arm movements swing the forearm through an arc, which rotates the gravity
+/// **Several signals at once.** Most arm movements swing the forearm through an arc, which rotates the gravity
 /// vector the watch feels: twice a second we find the axis gravity swings along (PCA over the last few
 /// seconds) and project onto it, giving one clean wave per rep (*tilt*). Squats, deadlifts and presses move
 /// the wrist up and down without much tilt, so we also integrate acceleration along gravity twice, with a
-/// leak so it settles between reps (*travel*). Both are counted all the time, side by side. The movement's
-/// natural signal is preferred (travel for whole-body lifts and presses, tilt for curls and raises); the
-/// other takes over only when it is clearly counting more reps. Nothing is locked in by a stray movement:
-/// gripping the bar or unracking can't stop the squats that follow from counting.
+/// leak so it settles between reps (*travel*). Flys and pec deck swing the arm around a vertical axis, which
+/// leaves gravity where it was: the gyroscope's turn about gravity, integrated with a leak, sees those (*yaw*).
+/// Seated rows slide the wrist forwards and back: acceleration across gravity, along its main direction and
+/// integrated twice, sees those (*sweep*). All are counted side by side. The movement's natural signal is
+/// preferred; one of its alternates takes over only when it is clearly counting more reps. Nothing is
+/// locked in by a stray movement: gripping the bar or unracking can't stop the squats that follow from counting.
 ///
 /// **Counting.** Thresholds come from the wave's own recent spread, so small and big movements both work.
 /// The side of the wave where the wrist sat before moving is the *rest side*. A rep is leaving the rest
@@ -59,6 +65,11 @@ public enum RepDetectorEvent: Sendable, Hashable {
 /// **Timing.** Integration and smoothing use each sample's real timestamp, so dropped or jittered samples and
 /// any sensor rate (50–200 Hz) give the same result. Windows are measured in seconds, not samples.
 public final class RepDetector {
+    /// The signals reps can be counted from (see the type's documentation).
+    public enum Signal: Int, CaseIterable, Sendable {
+        case tilt, travel, yaw, sweep
+    }
+
     public struct Configuration: Sendable {
         public var sampleRate: Double = 50
         /// Seconds of history used to find the movement axis and set thresholds.
@@ -69,6 +80,10 @@ public final class RepDetector {
         public var minTiltAmplitude: Double = 0.25
         /// Ignore vertical travel smaller than this (metres, after leaky double integration).
         public var minTravel: Double = 0.06
+        /// Ignore turns about the vertical smaller than this (radians, after leaky integration).
+        public var minYaw: Double = 0.35
+        /// Ignore horizontal travel smaller than this (metres, after leaky double integration).
+        public var minSweep: Double = 0.08
         /// Seconds with no new rep before the set is considered over.
         public var idleSeconds: Double = 3.5
         public var minRepsForAutoEnd: Int = 2
@@ -78,8 +93,10 @@ public final class RepDetector {
         public var maxIdleSeconds: Double = 9
         /// Reps smaller than this share of the set's median size (or more than its inverse) are dropped.
         public var minRelativeAmplitude: Double = 0.4
-        /// Count vertical travel first (presses, squats, deadlifts) rather than wrist tilt.
-        public var prefersTravel = false
+        /// The movement's natural signal, counted first.
+        public var preferred = Signal.tilt
+        /// Signals that may take over when they clearly count more reps than the preferred one.
+        public var alternates: Set<Signal> = [.travel]
         /// Ignore "reps" with heel strikes in them (walking between sets). Off for walking lunges.
         public var rejectsSteps = true
         /// A jolt along gravity sharper than this (m/s², after removing the smooth part) counts as a step.
@@ -95,13 +112,40 @@ public final class RepDetector {
             case .linearPush:
                 c.minTiltAmplitude = 0.18
                 c.minRepSeconds = 0.7
-                c.prefersTravel = true
+                c.preferred = .travel
+                c.alternates = [.tilt]
             case .wholeBody:
                 c.minTiltAmplitude = 0.15
                 c.minRepSeconds = 0.9
                 c.idleSeconds = 4.5
-                c.prefersTravel = true
+                c.preferred = .travel
+                c.alternates = [.tilt]
+            case .horizontalArc:
+                // Flys done high-to-low also tilt the wrist and slide it across; either can carry the count.
+                c.minTiltAmplitude = 0.3
+                c.minRepSeconds = 0.6
+                c.preferred = .yaw
+                c.alternates = [.sweep, .tilt]
+            case .horizontalPull:
+                c.minTiltAmplitude = 0.18
+                c.minRepSeconds = 0.7
+                c.preferred = .sweep
+                c.alternates = [.tilt, .yaw, .travel]
             case .stationary:
+                break
+            }
+            return c
+        }
+
+        /// Pattern settings plus a few exercises whose movement is unusually small.
+        public static func tuned(for exercise: ExerciseDefinition) -> Configuration {
+            var c = tuned(for: exercise.pattern)
+            switch exercise.id {
+            case "shrug", "barbell-shrug":
+                // The wrist rises only 5–10 cm.
+                c.minTravel = 0.03
+                c.minRepSeconds = 0.5
+            default:
                 break
             }
             return c
@@ -110,7 +154,7 @@ public final class RepDetector {
 
     enum Side { case low, high }
 
-    /// One signal (tilt or travel) and the reps found in it.
+    /// One signal and the reps found in it.
     struct Channel {
         let minAmplitude: Double
         /// Travel is high-passed by the leaky integrator, so its wave crosses back about halfway through a rep:
@@ -148,7 +192,7 @@ public final class RepDetector {
     public let configuration: Configuration
     public var reps: [DetectedRep] { Self.consistent(channels[leader].candidates, configuration) }
     public var repCount: Int { reps.count }
-    /// Raw reps per signal (tilt, travel), for tests and diagnostics.
+    /// Raw reps per signal (in `Signal` order), for tests and diagnostics.
     var channelCandidates: [[DetectedRep]] { channels.map(\.candidates) }
 
     private var buffer: [MotionSample] = []
@@ -156,6 +200,12 @@ public final class RepDetector {
     private var gravityMean: SIMD3<Double>?
     private var velocity = 0.0
     private var travel = 0.0
+    private var yaw = 0.0
+    private var sweepAxis: SIMD3<Double>?
+    /// Horizontal velocity and position as vectors in the watch's frame, so the axis can be chosen afterwards.
+    private var sweepVelocity = SIMD3<Double>(repeating: 0)
+    private var sweepPosition = SIMD3<Double>(repeating: 0)
+    private var sweepHistory: [(t: TimeInterval, p: SIMD3<Double>)] = []
     private var lastAxisUpdate: TimeInterval?
     private var lastTime: TimeInterval?
     private var shakeBaseline: Double?
@@ -163,7 +213,7 @@ public final class RepDetector {
     private var quickUp: Double?
     private var lastJolt: TimeInterval = -.infinity
     private var jolts: [TimeInterval] = []
-    /// 0 = tilt, 1 = travel.
+    /// Indexed by `Signal.rawValue`.
     private var channels: [Channel]
     private var leader: Int
     private var emitted = 0
@@ -172,11 +222,13 @@ public final class RepDetector {
     public init(configuration: Configuration = .init()) {
         self.configuration = configuration
         channels = Self.freshChannels(configuration)
-        leader = configuration.prefersTravel ? 1 : 0
+        leader = configuration.preferred.rawValue
     }
 
     private static func freshChannels(_ c: Configuration) -> [Channel] {
-        [Channel(minAmplitude: c.minTiltAmplitude), Channel(minAmplitude: c.minTravel, durationScale: 0.5)]
+        // Leaky integrals cross back before the rep is over, so their "reps" read shorter than the real thing.
+        [Channel(minAmplitude: c.minTiltAmplitude), Channel(minAmplitude: c.minTravel, durationScale: 0.5),
+         Channel(minAmplitude: c.minYaw, durationScale: 0.75), Channel(minAmplitude: c.minSweep, durationScale: 0.5)]
     }
 
     /// Clears everything for a fresh set.
@@ -186,6 +238,11 @@ public final class RepDetector {
         gravityMean = nil
         velocity = 0
         travel = 0
+        yaw = 0
+        sweepAxis = nil
+        sweepVelocity = .zero
+        sweepPosition = .zero
+        sweepHistory = []
         lastAxisUpdate = nil
         lastTime = nil
         shakeBaseline = nil
@@ -194,7 +251,7 @@ public final class RepDetector {
         lastJolt = -.infinity
         jolts = []
         channels = Self.freshChannels(configuration)
-        leader = configuration.prefersTravel ? 1 : 0
+        leader = configuration.preferred.rawValue
         emitted = 0
         ended = false
     }
@@ -224,9 +281,20 @@ public final class RepDetector {
 
         // Vertical travel (metres, up = positive): leaky double integral of acceleration against gravity.
         let leak = exp(-dt / 1.2)
-        let up = -dot(sample.userAcceleration, normalize(sample.gravity)) * 9.81
+        let down = normalize(sample.gravity)
+        let up = -dot(sample.userAcceleration, down) * 9.81
         velocity = (velocity + up * dt) * leak
         travel = (travel + velocity * dt) * leak
+
+        // Turn about the vertical (radians): leaky integral of the gyroscope's spin around gravity.
+        yaw = (yaw + dot(sample.rotationRate, down) * dt) * exp(-dt / 3)
+
+        // Horizontal travel (metres), integrated as a vector; counted along its main direction below.
+        let across = (sample.userAcceleration - down * dot(sample.userAcceleration, down)) * 9.81
+        sweepVelocity = (sweepVelocity + across * dt) * leak
+        sweepPosition = (sweepPosition + sweepVelocity * dt) * leak
+        sweepHistory.append((t, sweepPosition))
+        if let keep = sweepHistory.firstIndex(where: { $0.t >= t - cfg.windowSeconds }), keep > 0 { sweepHistory.removeFirst(keep) }
 
         // Steps: a sharp jolt along gravity (lightly smoothed to drop sensor noise) that a 0.15 s average doesn't explain.
         let quick = quickUp.map { $0 + (1 - exp(-dt / 0.02)) * (up - $0) } ?? up
@@ -239,7 +307,10 @@ public final class RepDetector {
             if let keep = jolts.firstIndex(where: { $0 >= t - cfg.maxRepSeconds - 1 }), keep > 0 { jolts.removeFirst(keep) }
         }
 
-        if axis == nil || t - (lastAxisUpdate ?? -.infinity) >= 0.5 {
+        // Re-aim at once if the wrist is clearly travelling off the sweep axis (the first rep after resting).
+        let reach = length(sweepPosition)
+        let missesSweep = reach > cfg.minSweep / 3 && abs(dot(sweepPosition, sweepAxis ?? .zero)) < reach * 0.7
+        if axis == nil || t - (lastAxisUpdate ?? -.infinity) >= 0.5 || (missesSweep && t - (lastAxisUpdate ?? -.infinity) >= 0.05) {
             updateAxis()
             lastAxisUpdate = t
         }
@@ -252,9 +323,11 @@ public final class RepDetector {
         let shake = (mag - base) * (mag - base)
 
         if let axis {
-            step(0, t: t, raw: dot(sample.gravity - (gravityMean ?? sample.gravity), axis), alpha: alpha, shake: shake)
+            step(Signal.tilt.rawValue, t: t, raw: dot(sample.gravity - (gravityMean ?? sample.gravity), axis), alpha: alpha, shake: shake)
         }
-        step(1, t: t, raw: travel, alpha: alpha, shake: shake)
+        step(Signal.travel.rawValue, t: t, raw: travel, alpha: alpha, shake: shake)
+        step(Signal.yaw.rawValue, t: t, raw: yaw, alpha: alpha, shake: shake)
+        if let sweepAxis { step(Signal.sweep.rawValue, t: t, raw: dot(sweepPosition, sweepAxis), alpha: alpha, shake: shake) }
 
         // A lone movement followed by stillness isn't the start of a set.
         for i in channels.indices {
@@ -309,13 +382,16 @@ public final class RepDetector {
         return min(max(configuration.idleSeconds, wait), configuration.maxIdleSeconds)
     }
 
-    /// The movement's natural signal leads unless the other one is clearly counting more.
+    /// The movement's natural signal leads unless an alternate is clearly counting more.
     private func pickLeader() -> Int {
-        let preferred = configuration.prefersTravel ? 1 : 0
-        let other = 1 - preferred
+        let preferred = configuration.preferred.rawValue
         let p = Self.consistent(channels[preferred].candidates, configuration).count
-        let o = Self.consistent(channels[other].candidates, configuration).count
-        return o > p && (p == 0 || o >= p + 2) ? other : preferred
+        var best = preferred, o = 0
+        for signal in Signal.allCases where configuration.alternates.contains(signal) && signal.rawValue != preferred {
+            let n = Self.consistent(channels[signal.rawValue].candidates, configuration).count
+            if n > o { best = signal.rawValue; o = n }
+        }
+        return o > p && (p == 0 || o >= p + 2) ? best : preferred
     }
 
     /// Drops reps far from the set's typical size or length, once there are enough to know what's typical.
@@ -432,30 +508,35 @@ public final class RepDetector {
         return crossing?.t ?? fallback
     }
 
-    /// Principal axis of the gravity vector over the buffer (power iteration on the 3×3 covariance).
+    /// Principal axes over the buffer: of the gravity vector (tilt) and of horizontal position (sweep).
     private func updateAxis() {
         guard buffer.count >= 10 else { return }
         let n = Double(buffer.count)
         let mean = buffer.reduce(SIMD3<Double>(repeating: 0)) { $0 + $1.gravity } / n
         // Freeze the reference point while the tilt wave is being counted so it does not drift mid-set.
-        if channels[0].restSide == nil || gravityMean == nil { gravityMean = mean }
+        if channels[Signal.tilt.rawValue].restSide == nil || gravityMean == nil { gravityMean = mean }
+        axis = Self.principalAxis(buffer.map { $0.gravity - mean }, previous: axis)
+        sweepAxis = Self.principalAxis(sweepHistory.map(\.p), previous: sweepAxis)
+    }
+
+    /// Main direction of a cloud of vectors (power iteration on the 3×3 covariance about zero), with its
+    /// sign kept stable so the wave does not flip between updates.
+    private static func principalAxis(_ points: [SIMD3<Double>], previous: SIMD3<Double>?) -> SIMD3<Double> {
         var c = (SIMD3<Double>(repeating: 0), SIMD3<Double>(repeating: 0), SIMD3<Double>(repeating: 0))
-        for s in buffer {
-            let d = s.gravity - mean
+        for d in points {
             c.0 += d * d.x
             c.1 += d * d.y
             c.2 += d * d.z
         }
-        var v = axis ?? normalize(SIMD3<Double>(1, 0.6, 0.3))
+        var v = previous ?? normalize(SIMD3<Double>(1, 0.6, 0.3))
         for _ in 0..<12 {
             let next = c.0 * v.x + c.1 * v.y + c.2 * v.z
             let len = length(next)
             guard len > 1e-9 else { break }
             v = next / len
         }
-        // Keep the sign stable so the wave does not flip between updates.
-        if let old = axis, dot(old, v) < 0 { v = -v }
-        axis = v
+        if let previous, dot(previous, v) < 0 { v = -v }
+        return v
     }
 }
 

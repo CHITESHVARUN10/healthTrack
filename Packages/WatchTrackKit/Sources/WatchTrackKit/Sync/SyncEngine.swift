@@ -58,6 +58,20 @@ public final class SyncEngine: NSObject {
         return true
     }
 
+    /// Asks the watch to start a day. Goes as application context (delivered when the watch app launches, even if
+    /// it isn't running yet) and, when the watch is reachable, as a live message too.
+    public func sendStart(_ request: StartRequest) {
+        guard let session, session.activationState == .activated,
+              let data = try? LiveMessage.start(request).encoded() else { return }
+        try? session.updateApplicationContext(["start": data])
+        sendLive(.start(request))
+    }
+
+    private func receive(context: [String: Any]) {
+        guard let data = context["start"] as? Data, let message = try? LiveMessage.decode(data) else { return }
+        onLiveMessage?(message)
+    }
+
     /// Sends everything this device has. Used on first activation and from Settings → Resync.
     public func sendEverything() {
         guard let container else { return }
@@ -95,6 +109,8 @@ public final class SyncEngine: NSObject {
 
     private func didActivate() {
         updateState()
+        // A start request sent while this app wasn't running.
+        if let context = session?.receivedApplicationContext, !context.isEmpty { receive(context: context) }
         if !UserDefaults.standard.bool(forKey: Self.initialSyncKey) {
             sendEverything()
             UserDefaults.standard.set(true, forKey: Self.initialSyncKey)
@@ -115,6 +131,11 @@ extension SyncEngine: WCSessionDelegate {
         guard let data = userInfo["items"] as? Data,
               let items = try? JSONDecoder().decode([SyncItem].self, from: data) else { return }
         Task { @MainActor in self.receive(items: items) }
+    }
+
+    nonisolated public func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        guard let data = applicationContext["start"] as? Data else { return }
+        Task { @MainActor in self.receive(context: ["start": data]) }
     }
 
     nonisolated public func session(_ session: WCSession, didReceiveMessageData messageData: Data) {

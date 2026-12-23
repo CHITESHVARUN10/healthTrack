@@ -79,6 +79,25 @@ final class PhoneAppModel {
         }
         sync.activate(container: container)
         TrainingQueries(context: container.mainContext).backfillDayIDs()
+        applyChestAndBackRoutine()
+    }
+
+    /// One time: the lifter's own Chest & back day, in the order they train it.
+    private func applyChestAndBackRoutine() {
+        let key = "routine.chestBack.v1"
+        guard !UserDefaults.standard.bool(forKey: key), let split = queries.activeSplit() else { return }
+        let routine = ["cable-fly", "pec-deck", "incline-dumbbell-press", "dumbbell-press",
+                       "lat-pulldown", "seated-cable-row", "shrug", "back-extension"]
+        guard let day = split.days.first(where: {
+            let title = $0.title.lowercased()
+            return !$0.isRest && title.contains("chest") && title.contains("back")
+        }) else { return }
+        day.exerciseIDs = routine
+        for muscle in [MuscleGroup.chest, .back, .shoulders] where !day.musclesRaw.contains(muscle.rawValue) {
+            day.musclesRaw.append(muscle.rawValue)
+        }
+        SyncEngine.shared.send(writer.commit(split))
+        UserDefaults.standard.set(true, forKey: key)
     }
 
     var writer: SessionWriter { SessionWriter(context: container.mainContext) }

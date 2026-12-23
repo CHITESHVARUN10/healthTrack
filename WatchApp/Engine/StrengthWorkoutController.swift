@@ -66,6 +66,9 @@ final class StrengthWorkoutController: NSObject {
     /// three alike reps confirm it. If it stops short (walking, adjusting, unracking), it is dropped and the
     /// screen goes back to where it was. Holds the phase to go back to.
     private var provisional: LivePhase?
+    private(set) var isStarting = false
+    /// When the last set was saved: re-racking and walking away right after a set never start the next one.
+    private var lastLoggedAt: Date?
     /// Drops a provisional set when no further rep follows (one stray movement never ends a set on its own).
     private var provisionalTimeout: Task<Void, Never>?
     /// Steps counted by the watch during the workout, to tell walking between sets from reps.
@@ -87,7 +90,11 @@ final class StrengthWorkoutController: NSObject {
     /// Starts a workout for a split day (or an empty free session when `day` is nil).
     /// `oneOff` marks a swapped day that shouldn't move the rotation; nil follows today's swap, if any.
     func start(day: SplitDay?, split: TrainingSplit?, oneOff: Bool? = nil) async {
-        guard !isActive else { return }
+        // One start at a time: the phone's launch and a tap on the watch can arrive together, and the second
+        // used to replace the first (that's how a swapped day turned back into Arms).
+        guard !isActive, !isStarting else { return }
+        isStarting = true
+        defer { isStarting = false }
         // A workout cut short by the app closing carries on rather than starting over.
         if await resume(recovered: nil) { return }
         errorMessage = nil
@@ -126,6 +133,26 @@ final class StrengthWorkoutController: NSObject {
         phase = .choosingExercise
         Haptics.started()
         publish()
+    }
+
+    /// Changes which day a workout that has only just begun is for: the phone asked for a different day than
+    /// the one the watch picked (a tap on the watch beat the phone's request). Only before anything is logged.
+    @discardableResult
+    func switchDay(to day: SplitDay, split: TrainingSplit) -> Bool {
+        guard isActive, let session, session.splitDayID != day.id, pending == nil, liveReps.isEmpty,
+              session.entries.allSatisfy({ $0.sets.isEmpty }) else { return false }
+        dayTitle = day.title
+        plannedExercises = day.exerciseIDs.compactMap(queries.exercise(id:))
+        dayMuscles = ExerciseCatalog.browseMuscles(title: day.title, configured: day.muscles, planned: plannedExercises)
+        session.dayTitle = day.title
+        session.splitID = split.id
+        session.splitDayIndex = day.index
+        session.splitDayID = day.id
+        session.oneOff = queries.isOneOff(day, in: split, now: session.startedAt) ? true : nil
+        SyncEngine.shared.send(writer.commit(session))
+        saveResumeState()
+        publish()
+        return true
     }
 
     /// Starts the HealthKit workout (heart rate, calories, keeps the app running) and mirrors it to the phone.
@@ -297,7 +324,7 @@ final class StrengthWorkoutController: NSObject {
             phase = .logging
         } else if let currentExercise {
             phase = .ready
-            if canCountReps { motion.arm(for: currentExercise.pattern) }
+            if canCountReps { motion.arm(for: currentExercise) }
             if state.phase == .resting, let ends = state.restEndsAt, ends > .now { beginRest(until: ends) }
         } else {
             phase = .choosingExercise
@@ -328,7 +355,7 @@ final class StrengthWorkoutController: NSObject {
         provisional = nil
         setStartedAt = nil
         phase = .ready
-        if exercise.pattern.isTrackable { motion.arm(for: exercise.pattern) } else { motion.stop() }
+        if exercise.pattern.isTrackable { motion.arm(for: exercise) } else { motion.stop() }
         publish()
     }
 
@@ -370,6 +397,7 @@ final class StrengthWorkoutController: NSObject {
         workoutRecords += outcome.beaten
         if !outcome.beaten.isEmpty { Haptics.personalRecord() }
         loggedSets.append(LoggedSetSummary(reps: reps, weight: weight, grind: times.metrics.grind))
+        lastLoggedAt = .now
         Haptics.saved()
         scheduleRecoveryMeasurement(setID: pending.setID, start: times.start, end: times.end)
         self.pending = nil
@@ -383,7 +411,7 @@ final class StrengthWorkoutController: NSObject {
         pendingTimes = nil
         liveReps = []
         phase = .ready
-        if let currentExercise, canCountReps { motion.arm(for: currentExercise.pattern) }
+        if let currentExercise, canCountReps { motion.arm(for: currentExercise) }
         publish()
     }
 
@@ -508,6 +536,11 @@ final class StrengthWorkoutController: NSObject {
                     } else {
                         liveReps.append(rep)
                     }
+                    // Step counts arrive a few seconds late, so keep checking: walking drops the provisional set.
+                    if steps(from: liveReps[0].start.addingTimeInterval(-3), to: rep.end) >= 3 {
+                        dropProvisionalSet()
+                        return
+                    }
                     if confirmed {
                         if steps(from: liveReps[0].start.addingTimeInterval(-2), to: rep.end) >= 4 {
                             // The watch counted steps meanwhile: that was walking around, not a set.
@@ -527,7 +560,7 @@ final class StrengthWorkoutController: NSObject {
             case .ready, .resting:
                 // Show the set from the very first rep so the lifter knows it's counting. It's provisional until
                 // three alike reps confirm it (see `provisional`); walking with steps never opens one.
-                guard steps(from: rep.start.addingTimeInterval(-3), to: rep.end) < 3 else { return }
+                guard !isWalking(around: rep), lastLoggedAt.map({ rep.start.timeIntervalSince($0) > 8 }) ?? true else { return }
                 provisional = phase
                 startGate.reset()
                 _ = startGate.add(gateRep(rep))
@@ -553,7 +586,7 @@ final class StrengthWorkoutController: NSObject {
                 // Stray movement ended a "set" that never started: re-arm so the real set is still counted.
                 restReps = []
                 startGate.reset()
-                if let currentExercise, canCountReps, phase == .ready || phase == .resting { motion.arm(for: currentExercise.pattern) }
+                if let currentExercise, canCountReps, phase == .ready || phase == .resting { motion.arm(for: currentExercise) }
                 return
             }
             Task {
@@ -561,6 +594,11 @@ final class StrengthWorkoutController: NSObject {
                 closeSet(reps: reps.isEmpty ? liveReps : reps, end: lastRepEnd, reason: .autoDetected)
             }
         }
+    }
+
+    /// The watch counted steps just before or during this movement: walking between sets, not a rep.
+    private func isWalking(around rep: TimedRep) -> Bool {
+        steps(from: rep.start.addingTimeInterval(-8), to: rep.end) >= 4
     }
 
     private func gateRep(_ rep: TimedRep) -> SetStartGate.Rep {
@@ -594,7 +632,7 @@ final class StrengthWorkoutController: NSObject {
             restEndsAt = nil
             phase = .ready
         }
-        if let currentExercise, canCountReps { motion.arm(for: currentExercise.pattern) }
+        if let currentExercise, canCountReps { motion.arm(for: currentExercise) }
         publish()
     }
 
@@ -643,7 +681,7 @@ final class StrengthWorkoutController: NSObject {
         startGate.reset()
         let ends = end ?? Date.now.addingTimeInterval(TimeInterval(profile.defaultRestSeconds))
         restEndsAt = ends
-        if let currentExercise, canCountReps { motion.arm(for: currentExercise.pattern) }
+        if let currentExercise, canCountReps { motion.arm(for: currentExercise) }
         restTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(max(ends.timeIntervalSinceNow, 0)))
             guard !Task.isCancelled, let self, self.phase == .resting else { return }

@@ -48,7 +48,7 @@ final class LiveWorkoutMirror: NSObject {
             activities.apply(snap, profile: AthleteProfile.load())
         case .ended(let id):
             workoutEnded(id)
-        case .command:
+        case .command, .start:
             break
         }
     }
@@ -104,8 +104,13 @@ final class LiveWorkoutMirror: NSObject {
         }
     }
 
-    /// Opens the watch app and starts today's strength workout there.
-    func startOnWatch(activity: HKWorkoutActivityType = .traditionalStrengthTraining, indoor: Bool? = nil, firstLift: String? = nil) async {
+    /// Opens the watch app and starts today's strength workout there. `day` and `split` say exactly which day: the
+    /// watch would otherwise pick its own, and a swap made a moment ago might not have reached it yet.
+    func startOnWatch(activity: HKWorkoutActivityType = .traditionalStrengthTraining, indoor: Bool? = nil, firstLift: String? = nil,
+                      day: SplitDay? = nil, split: TrainingSplit? = nil) async {
+        if activity == .traditionalStrengthTraining {
+            SyncEngine.shared.sendStart(StartRequest(split: split?.record, dayID: day?.id))
+        }
         let config = HKWorkoutConfiguration()
         config.activityType = activity
         config.locationType = (indoor ?? (activity == .traditionalStrengthTraining)) ? .indoor : .outdoor
