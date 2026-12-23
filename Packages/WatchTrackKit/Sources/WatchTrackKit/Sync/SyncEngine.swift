@@ -42,8 +42,7 @@ public final class SyncEngine: NSObject {
         guard let session, session.activationState == .activated, !items.isEmpty else { return }
         // userInfo payloads must stay small; chunk large resyncs.
         for chunk in stride(from: 0, to: items.count, by: 20).map({ Array(items[$0..<min($0 + 20, items.count)]) }) {
-            guard let data = try? JSONEncoder().encode(chunk) else { continue }
-            session.transferUserInfo(["items": data])
+            for data in SyncPayload.pack(chunk) { session.transferUserInfo(["packed": data]) }
         }
     }
 
@@ -128,8 +127,10 @@ extension SyncEngine: WCSessionDelegate {
     }
 
     nonisolated public func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
-        guard let data = userInfo["items"] as? Data,
-              let items = try? JSONDecoder().decode([SyncItem].self, from: data) else { return }
+        // "items" is the uncompressed form older versions sent; some may still be queued.
+        let packed = (userInfo["packed"] as? Data).flatMap(SyncPayload.unpack)
+        let plain = (userInfo["items"] as? Data).flatMap { try? JSONDecoder().decode([SyncItem].self, from: $0) }
+        guard let items = packed ?? plain else { return }
         Task { @MainActor in self.receive(items: items) }
     }
 

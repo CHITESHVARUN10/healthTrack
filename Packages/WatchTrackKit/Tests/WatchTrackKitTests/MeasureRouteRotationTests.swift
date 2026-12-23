@@ -171,6 +171,33 @@ struct RouteTests {
         #expect(abs((moving?.heading ?? 90) - 0) < 1 || abs((moving?.heading ?? 90) - 360) < 1)
     }
 
+    @MainActor @Test func longWalksFitInOneMessage() throws {
+        // Two and a half hours with realistic GPS wobble, the longest route that syncs.
+        var random = SystemRandomNumberGenerator()
+        func wobble(_ size: Double) -> Double { Double.random(in: -size...size, using: &random) }
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let walk = CardioSession(mode: .walk, startedAt: start, endedAt: start.addingTimeInterval(9000), distanceMeters: 11_700, source: .watch)
+        walk.route = (0..<2500).map { i in
+            RoutePoint(t: Double(i) * 3.6, lat: ((13 + Double(i) * 4.2e-5 + wobble(2e-5)) * 1e6).rounded() / 1e6,
+                       lon: ((80 + wobble(3e-5)) * 1e6).rounded() / 1e6, alt: (wobble(200)).rounded() / 10, speed: (130 + wobble(40)).rounded() / 100)
+        }
+        let item = SyncItem.cardio(walk.record)
+        #expect(try JSONEncoder().encode([item]).count > 150_000)
+        let messages = SyncPayload.pack([item, item, item])
+        #expect(messages.allSatisfy { $0.count <= SyncPayload.limit })
+        let received = messages.compactMap(SyncPayload.unpack).flatMap { $0 }
+        #expect(received.count == 3)
+        guard case .cardio(let record) = received[0] else { Issue.record("not a walk"); return }
+        #expect(record.route?.count ?? 0 >= 1250)
+        #expect(record.route?.last == walk.record.route?.last)
+
+        // A normal hour goes across untouched, in one message.
+        walk.route = Array(walk.route.prefix(1200))
+        let hour = SyncPayload.pack([.cardio(walk.record)])
+        #expect(hour.count == 1)
+        #expect(SyncPayload.unpack(hour[0]) == [.cardio(walk.record)])
+    }
+
     @Test func recorderThinsAndRejectsGlitches() {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
         var recorder = RouteRecorder(startedAt: start)
