@@ -27,6 +27,8 @@ nonisolated struct WorkoutActivityAttributes: ActivityAttributes {
         var exercisesDone: Int
         var exercisesPlanned: Int
         var theme: AppTheme
+        /// Set when the workout ends, so the card shows its length instead of a running clock.
+        var endedAt: Date?
 
         var restRange: ClosedRange<Date>? {
             guard phase == .resting, let end = restEndsAt else { return nil }

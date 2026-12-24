@@ -54,6 +54,16 @@ final class PhoneAppModel {
     var profile = AthleteProfile.load() {
         didSet { profile.save() }
     }
+    /// Goes up each time the database is saved, here or by a sync.
+    private(set) var revision = 0
+
+    /// What the numbers on a screen depend on: the saved data, the unit, and the hour ("last 30 days" moves on).
+    struct Stamp: Hashable {
+        let revision: Int
+        let unit: WeightUnit
+        let hour: Int
+    }
+    var stamp: Stamp { Stamp(revision: revision, unit: profile.unit, hour: Int(Date.now.timeIntervalSinceReferenceDate / 3600)) }
 
     private init() {
         do {
@@ -64,6 +74,10 @@ final class PhoneAppModel {
         }
         body = BodyTracker(container: container)
         media = MediaLibrary(container: container)
+        // The main context saves on the main thread, and tells observers before `save()` returns.
+        NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: container.mainContext, queue: nil) { @Sendable _ in
+            MainActor.assumeIsolated { PhoneAppModel.shared.revision += 1 }
+        }
         live.install()
         let sync = SyncEngine.shared
         sync.onLiveMessage = { [weak self] message in self?.live.receive(message) }

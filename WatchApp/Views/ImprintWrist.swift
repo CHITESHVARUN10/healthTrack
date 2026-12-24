@@ -84,8 +84,12 @@ struct WristPlan: View {
                                         Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
                                             .foregroundStyle(TrainingTheme.lilac)
                                     }
-                                    Text(previous?.detail ?? "First session")
-                                        .fitLine(W.note).foregroundStyle(Wrist.secondary)
+                                    if let done = plan.doneToday {
+                                        Text("\(done) done. This is next").fitLine(W.note).foregroundStyle(TrainingTheme.mint)
+                                    } else {
+                                        Text(previous?.detail ?? "First session")
+                                            .fitLine(W.note).foregroundStyle(Wrist.secondary)
+                                    }
                                 }.frame(maxWidth: .infinity).contentShape(Rectangle())
                             }.accessibilityHint("Choose a different first exercise")
                         } else if plan.isRest {

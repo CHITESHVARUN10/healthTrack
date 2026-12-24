@@ -19,6 +19,8 @@ final class LiveWorkoutMirror: NSObject {
 
     private var mirrored: HKWorkoutSession?
     private var requestedLift: (id: String, requestedAt: Date)?
+    /// The last workout that ended. Snapshots travel on two channels, so one can still arrive after the end.
+    private var endedID: UUID?
     /// Whether a workout has been saved as finished (set by the app; looks in the synced database).
     @ObservationIgnored var isFinished: (UUID) -> Bool = { _ in false }
     private let health = HealthService.shared
@@ -35,6 +37,7 @@ final class LiveWorkoutMirror: NSObject {
     func receive(_ message: LiveMessage) {
         switch message {
         case .snapshot(let snap):
+            guard snap.sessionID != endedID else { return }
             if let request = requestedLift {
                 requestedLift = nil
                 if snap.phase == .choosingExercise, snap.plannedExerciseIDs.contains(request.id),
@@ -67,6 +70,7 @@ final class LiveWorkoutMirror: NSObject {
 
     /// The workout is over: clear the live state and close its lock screen card.
     func workoutEnded(_ id: UUID) {
+        endedID = id
         if snapshot?.sessionID == id {
             snapshot = nil
             mirrored = nil

@@ -158,23 +158,56 @@ public struct TrainingQueries {
     public func suggestedDay(for split: TrainingSplit) -> SplitDay? { suggestedDay(for: split, now: .now) }
 
     public func suggestedDay(for split: TrainingSplit, now: Date) -> SplitDay? {
-        let splitID: UUID? = split.id
-        let descriptor = FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.splitID == splitID && $0.endedAt != nil })
-        let history = ((try? context.fetch(descriptor)) ?? []).map(\.rotationItem)
         guard let next = SplitScheduler.nextDay(days: split.days.map(\.rotationDay), plan: split.plan, cycles: split.cycles,
-                                                history: history, now: now) else { return nil }
+                                                history: rotationHistory(of: split, now: now), now: now) else { return nil }
         return split.days.first { $0.id == next.id }
+    }
+
+    /// The finished sessions `SplitScheduler.nextDay` looks at: any from today, and the newest that moves the
+    /// rotation. Reading only these keeps the answer quick after years of training. A workout ended without a single
+    /// exercise (started by accident) counts for nothing, unless it marks a rest day.
+    private func rotationHistory(of split: TrainingSplit, now: Date) -> [RotationHistoryItem] {
+        let splitID: UUID? = split.id
+        let today = Calendar.current.startOfDay(for: now)
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
+        func counts(_ session: WorkoutSession) -> Bool { !session.entries.isEmpty || split.day(for: session)?.isRest == true }
+        let done = FetchDescriptor<WorkoutSession>(predicate: #Predicate {
+            $0.splitID == splitID && $0.endedAt != nil && $0.startedAt >= today && $0.startedAt < tomorrow
+        })
+        var newest = FetchDescriptor<WorkoutSession>(predicate: #Predicate {
+            $0.splitID == splitID && $0.endedAt != nil && ($0.oneOff == nil || $0.oneOff == false)
+        }, sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
+        newest.fetchLimit = 3
+        var last: WorkoutSession?
+        while last == nil, let page = try? context.fetch(newest), !page.isEmpty {
+            last = page.first(where: counts)
+            newest.fetchOffset = (newest.fetchOffset ?? 0) + page.count
+        }
+        return (((try? context.fetch(done)) ?? []).filter(counts) + [last].compactMap { $0 }).map(\.rotationItem)
+    }
+
+    /// The workout finished today, once there is nothing left to do today: shown instead of the next day's plan.
+    /// Nil while a swap made for today is still waiting (a second workout).
+    public func finishedToday(split: TrainingSplit?, now: Date = .now) -> WorkoutSession? {
+        let today = Calendar.current.startOfDay(for: now)
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
+        let descriptor = FetchDescriptor<WorkoutSession>(predicate: #Predicate {
+            $0.endedAt != nil && $0.startedAt >= today && $0.startedAt < tomorrow
+        }, sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
+        let done = ((try? context.fetch(descriptor)) ?? []).filter { session in
+            session.entries.contains { !$0.sets.isEmpty } || split?.day(for: session)?.isRest == true
+        }
+        if let split, let swap = split.plan.swap(on: now), split.days.contains(where: { $0.id == swap.dayID }),
+           !done.contains(where: { split.day(for: $0)?.id == swap.dayID }) { return nil }
+        return done.first
     }
 
     /// The day the rotation would suggest if today's swap weren't there. Shown as "instead of Arms".
     public func rotationDay(for split: TrainingSplit, now: Date = .now) -> SplitDay? {
         var plain = split.plan
         plain.swap = nil
-        let splitID: UUID? = split.id
-        let descriptor = FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.splitID == splitID && $0.endedAt != nil })
-        let history = ((try? context.fetch(descriptor)) ?? []).map(\.rotationItem)
         guard let next = SplitScheduler.nextDay(days: split.days.map(\.rotationDay), plan: plain, cycles: split.cycles,
-                                                history: history, now: now) else { return nil }
+                                                history: rotationHistory(of: split, now: now), now: now) else { return nil }
         return split.days.first { $0.id == next.id }
     }
 
@@ -199,12 +232,58 @@ public struct TrainingQueries {
     }
 
     /// The most recent sets of this exercise from earlier sessions (excluding `excluding`), newest session first.
-    public func previousSets(exerciseID: String, excluding sessionID: UUID? = nil) -> [SetLog] {
-        let descriptor = FetchDescriptor<ExerciseEntry>(predicate: #Predicate { $0.exerciseID == exerciseID })
-        let entries = ((try? context.fetch(descriptor)) ?? [])
-            .filter { $0.session != nil && $0.session?.id != sessionID && !$0.sets.isEmpty }
-            .sorted { ($0.session?.startedAt ?? .distantPast) > ($1.session?.startedAt ?? .distantPast) }
-        return entries.first?.orderedSets ?? []
+    public func previousSets(exerciseID: String, excluding sessionID: UUID? = nil, finishedOnly: Bool = false) -> [SetLog] {
+        var found: [SetLog] = []
+        visitEntries(of: exerciseID) { entry, session in
+            guard session.id != sessionID, !finishedOnly || session.isFinished else { return true }
+            found = entry.orderedSets
+            return found.isEmpty
+        }
+        return found
+    }
+
+    /// Goes through this exercise's entries from the newest session back, a few at a time, until `visit` returns
+    /// false. The answer is nearly always in the first few, so the rest of the history is never loaded.
+    ///
+    /// Asks for sessions, sorted by their own date. Asking for entries sorted by `\.session?.startedAt` looks simpler,
+    /// but SwiftData stops the app on that key path in optimised builds.
+    func visitEntries(of exerciseID: String, _ visit: (ExerciseEntry, WorkoutSession) -> Bool) {
+        var page = FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.entries.contains { $0.exerciseID == exerciseID } },
+                                                   sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
+        page.fetchLimit = 4
+        var offset = 0
+        while true {
+            page.fetchOffset = offset
+            guard let sessions = try? context.fetch(page), !sessions.isEmpty else { return }
+            for session in sessions {
+                for entry in session.entries where entry.exerciseID == exerciseID && !visit(entry, session) { return }
+            }
+            offset += sessions.count
+        }
+    }
+
+    /// Finished sessions since `cutoff` as plain values, oldest first, with only the exercises that have sets (or only
+    /// `exerciseID`). Reads the sets in one go: walking from each session to its exercises to their sets asks the
+    /// database hundreds of times.
+    public func records(since cutoff: Date, exerciseID: String? = nil) -> [SessionRecord] {
+        let from = cutoff.addingTimeInterval(-86_400) // a set starts after its session, give or take a clock change
+        var sets: FetchDescriptor<SetLog>
+        if let exerciseID {
+            let id: String? = exerciseID
+            sets = FetchDescriptor(predicate: #Predicate { $0.startedAt >= from && $0.entry?.exerciseID == id })
+        } else {
+            sets = FetchDescriptor(predicate: #Predicate { $0.startedAt >= from })
+        }
+        sets.relationshipKeyPathsForPrefetching = [\.entry]
+        var bySession: [PersistentIdentifier: (session: WorkoutSession, entries: [PersistentIdentifier: (entry: ExerciseEntry, sets: [SetLog])])] = [:]
+        for set in (try? context.fetch(sets)) ?? [] {
+            guard let entry = set.entry, let session = entry.session, session.isFinished, session.startedAt >= cutoff else { continue }
+            let entryID = entry.persistentModelID
+            bySession[session.persistentModelID, default: (session, [:])].entries[entryID, default: (entry, [])].sets.append(set)
+        }
+        return bySession.values.map { session, entries in
+            session.record(entries: entries.values.map { $0.record(sets: $1) }.sorted { $0.order < $1.order })
+        }.sorted { $0.startedAt < $1.startedAt }
     }
 
     /// The session currently running on this device, if any (started, not ended, within the last 6 hours).

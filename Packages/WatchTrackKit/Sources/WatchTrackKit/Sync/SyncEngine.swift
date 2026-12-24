@@ -81,18 +81,11 @@ public final class SyncEngine: NSObject {
 
     private func receive(items: [SyncItem]) {
         guard let container else { return }
-        let applier = SyncApplier(context: container.mainContext)
-        for item in items {
-            if case .profile(let incoming) = item {
-                let current = AthleteProfile.load()
-                if incoming.updatedAt > current.updatedAt {
-                    incoming.save()
-                    onProfile?(incoming)
-                }
-                continue
-            }
-            _ = try? applier.apply(item)
+        for case .profile(let incoming) in items where incoming.updatedAt > AthleteProfile.load().updatedAt {
+            incoming.save()
+            onProfile?(incoming)
         }
+        SyncApplier(context: container.mainContext).apply(items)
         lastReceivedAt = .now
         onItems?(items)
     }

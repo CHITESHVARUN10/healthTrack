@@ -176,55 +176,94 @@ public struct RecordKeeper {
 
     // MARK: Rebuild
 
-    /// Deletes every automatic record and replays all history in date order. Use after bulk imports, deleted
-    /// sessions, or edited sets. Manual records are kept. Returns sync items for the new state.
+    /// Replays all history in date order and brings the automatic records in line with it. Use after bulk imports,
+    /// deleted sessions, or edited sets. Manual records are kept. Returns sync items for the records that changed.
+    ///
+    /// The replay happens in memory: asking the database for the bests before every set made this take longer with
+    /// the square of the history. Records that come out the same are left alone, so they keep their id (and any PR
+    /// video linked to it) and aren't sent to the other device again.
     @discardableResult
     public func rebuild() -> [SyncItem] {
-        // Remember each old record's id by what it records, so a record that survives the replay keeps
-        // its id and anything linked to it (e.g. a PR video) stays attached.
-        func key(_ r: PersonalRecord) -> String {
-            "\(r.kindRaw)|\(r.subjectID)|\(r.setID?.uuidString ?? "")|\(r.cardioID?.uuidString ?? "")"
-        }
-        var oldIDs: [String: UUID] = [:]
-        for row in (try? context.fetch(FetchDescriptor<PersonalRecord>(predicate: #Predicate { !$0.isManual }))) ?? [] {
-            oldIDs[key(row)] = row.id
+        struct Key: Hashable { var kind: String, subject: String, setID: UUID?, cardioID: UUID? }
+        var sync: [SyncItem] = []
+        var old: [Key: PersonalRecord] = [:]
+        func drop(_ row: PersonalRecord) {
+            sync.append(.delete(Tombstone(kind: .personalRecord, id: row.id.uuidString)))
             context.delete(row)
         }
-        try? context.save()
+        for row in (try? context.fetch(FetchDescriptor<PersonalRecord>(predicate: #Predicate { !$0.isManual }))) ?? [] {
+            let key = Key(kind: row.kindRaw, subject: row.subjectID, setID: row.setID, cardioID: row.cardioID)
+            if let twin = old.updateValue(row, forKey: key) { drop(twin) }
+        }
+
+        var changed: [PersonalRecord] = []
+        /// Keeps the stored record for this set or run if there is one, otherwise adds it.
+        func settle(_ hit: RecordRules.Hit, subject: String, name: String, set: SetLog? = nil, session: UUID? = nil, cardio: CardioSession? = nil) {
+            let at = set?.endedAt ?? cardio?.endedAt ?? cardio?.startedAt ?? .now
+            guard let row = old.removeValue(forKey: Key(kind: hit.kind.rawValue, subject: subject, setID: set?.id, cardioID: cardio?.id)) else {
+                let row = PersonalRecord(kind: hit.kind, subjectID: subject, subjectName: name, value: hit.value, weight: set?.weight,
+                                         reps: set?.reps, unit: set?.unit, achievedAt: at, sessionID: session, setID: set?.id,
+                                         cardioID: cardio?.id, previousValue: hit.previous)
+                context.insert(row)
+                changed.append(row)
+                return
+            }
+            guard row.value != hit.value || row.previousValue != hit.previous || row.weight != set?.weight || row.reps != set?.reps
+                || row.unitRaw != set?.unitRaw || row.achievedAt != at || row.sessionID != session || row.subjectName != name else { return }
+            row.value = hit.value
+            row.previousValue = hit.previous
+            row.weight = set?.weight
+            row.reps = set?.reps
+            row.unitRaw = set?.unitRaw
+            row.achievedAt = at
+            row.sessionID = session
+            row.subjectName = name
+            row.updatedAt = .now
+            changed.append(row)
+        }
 
         enum Event { case set(SetLog, ExerciseEntry, UUID), cardio(CardioSession) }
         var events: [(Date, Event)] = []
-        for session in (try? context.fetch(FetchDescriptor<WorkoutSession>())) ?? [] {
-            for entry in session.entries { for set in entry.sets { events.append((set.endedAt, .set(set, entry, session.id))) } }
+        // From the sets up: each set already knows its exercise and session, so nothing is looked up one by one.
+        var sets = FetchDescriptor<SetLog>()
+        sets.relationshipKeyPathsForPrefetching = [\.entry]
+        for set in (try? context.fetch(sets)) ?? [] {
+            if let entry = set.entry, let session = entry.session { events.append((set.endedAt, .set(set, entry, session.id))) }
         }
         for cardio in (try? context.fetch(FetchDescriptor<CardioSession>(predicate: #Predicate { $0.endedAt != nil }))) ?? [] {
             events.append((cardio.endedAt ?? cardio.startedAt, .cardio(cardio)))
         }
+        var strength: [String: RecordRules.StrengthBests] = [:]
+        var cardioBests: [String: RecordRules.CardioBests] = [:]
         for (_, event) in events.sorted(by: { $0.0 < $1.0 }) {
             switch event {
             case .set(let set, let entry, let sessionID):
-                _ = evaluate(set: set, exerciseID: entry.exerciseID, exerciseName: entry.exerciseName, sessionID: sessionID)
+                let id = entry.exerciseID, weightKg = set.weight.inKg(from: set.unit)
+                for hit in RecordRules.strength(weightKg: weightKg, reps: set.reps, bests: strength[id] ?? .init()) {
+                    switch hit.kind {
+                    case .heaviestWeight: strength[id, default: .init()].heaviestKg = hit.value
+                    case .bestEstimatedMax: strength[id, default: .init()].estimatedMaxKg = hit.value
+                    case .bestSetVolume: strength[id, default: .init()].setVolumeKg = hit.value
+                    default: strength[id, default: .init()].mostReps = (set.reps, weightKg)
+                    }
+                    settle(hit, subject: id, name: entry.exerciseName, set: set, session: sessionID)
+                }
             case .cardio(let cardio):
-                _ = evaluate(cardio: cardio)
+                let id = "cardio-\(cardio.mode.rawValue)"
+                for hit in RecordRules.cardio(distanceMeters: cardio.effectiveDistanceMeters, duration: cardio.duration,
+                                              topSprintSpeed: cardio.intervals.map(\.peakSpeed).max(), bests: cardioBests[id] ?? .init()) {
+                    switch hit.kind {
+                    case .longestDistance: cardioBests[id, default: .init()].longestMeters = hit.value
+                    case .fastestPace: cardioBests[id, default: .init()].fastestPace = hit.value
+                    default: cardioBests[id, default: .init()].topSprintSpeed = hit.value
+                    }
+                    settle(hit, subject: id, name: cardio.mode.displayName, cardio: cardio)
+                }
             }
         }
-        var sync: [SyncItem] = []
-        var kept = Set<UUID>()
-        for row in (try? context.fetch(FetchDescriptor<PersonalRecord>(predicate: #Predicate { !$0.isManual }))) ?? [] {
-            if let old = oldIDs[key(row)] {
-                row.id = old
-                kept.insert(old)
-            }
-            row.updatedAt = .now
-        }
+        for row in old.values { drop(row) }
         try? context.save()
-        for old in Set(oldIDs.values).subtracting(kept) {
-            sync.append(.delete(Tombstone(kind: .personalRecord, id: old.uuidString)))
-        }
-        for row in (try? context.fetch(FetchDescriptor<PersonalRecord>(predicate: #Predicate { !$0.isManual }))) ?? [] {
-            sync.append(.personalRecord(row.record))
-        }
-        return sync
+        return sync + changed.map { .personalRecord($0.record) }
     }
 
     /// The current best of each kind for a subject (newest row per kind).

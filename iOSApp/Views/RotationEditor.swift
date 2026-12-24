@@ -8,6 +8,8 @@ struct RotationStrip: View {
     @Environment(\.trainingTheme) private var theme
     @Environment(\.colorScheme) private var mode
     let split: TrainingSplit
+    /// Today's workout is finished, so a swap for today has served its purpose.
+    var done = false
     @State private var swapping = false
     @State private var reordering = false
     @State private var reviewed = false
@@ -17,6 +19,7 @@ struct RotationStrip: View {
         let calendar = Calendar.current
         VStack(alignment: .leading, spacing: 10) {
             if let swap = plan.swap, calendar.startOfDay(for: swap.date) >= calendar.startOfDay(for: .now),
+               !(done && calendar.isDateInToday(swap.date)),
                let day = split.days.first(where: { $0.id == swap.dayID }) {
                 notice(icon: "arrow.left.arrow.right",
                        title: "\(calendar.isDateInToday(swap.date) ? "Today" : "Tomorrow"): \(day.title)",

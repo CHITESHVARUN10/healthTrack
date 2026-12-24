@@ -107,6 +107,22 @@ enum DemoData {
         let context = model.container.mainContext
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date.now)
+        if Review.isOneOf("doneToday"), let split = model.queries.activeSplit(), let day = split.orderedDays.first,
+           model.queries.finishedToday(split: split) == nil {
+            let start = Date.now.addingTimeInterval(-3900)
+            let session = model.writer.startSession(dayTitle: day.title, splitID: split.id, dayIndex: day.index, dayID: day.id, source: .watch, at: start)
+            for (i, id) in day.exerciseIDs.prefix(5).enumerated() {
+                guard let exercise = ExerciseCatalog.definition(for: id) else { continue }
+                let entry = model.writer.entry(for: exercise, in: session)
+                for j in 0..<3 {
+                    let at = start.addingTimeInterval(Double(i * 600 + j * 150))
+                    model.writer.addSet(to: entry, startedAt: at, endedAt: at.addingTimeInterval(30), reps: 12 - i, detectedReps: 12 - i, weight: 20 + Double(j) * 2.5,
+                                        unit: .kg, endReason: .autoDetected, metrics: sampleMetrics(12 - i, 0.5, true, model.profile))
+                }
+            }
+            model.writer.finish(session, at: .now.addingTimeInterval(-300))
+            _ = model.writer.commit(session)
+        }
         if (try? context.fetchCount(FetchDescriptor<PersonalRecord>(predicate: #Predicate { $0.setID != nil }))) == 0 { model.rebuildRecords() }
         // Stores seeded before routes were kept get a sample route on each outdoor session.
         for run in (try? context.fetch(FetchDescriptor<CardioSession>())) ?? [] where !run.mode.isIndoor && !run.hasRoute {

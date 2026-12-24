@@ -16,6 +16,15 @@ settings:
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
     SWIFT_APPROACHABLE_CONCURRENCY: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
+  configs:
+    # Leave debugger symbols out of the installed app (two thirds of its code size). The dSYM files next to the
+    # build keep them, so crash logs can still be read.
+    Release:
+      DEPLOYMENT_POSTPROCESSING: YES
+      STRIP_INSTALLED_PRODUCT: YES
+      STRIP_STYLE: all
+      STRIP_SWIFT_SYMBOLS: YES
+      DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
 packages:
   WatchTrackKit:
     path: Packages/WatchTrackKit

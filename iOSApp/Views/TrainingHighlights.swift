@@ -6,7 +6,8 @@ import WatchTrackKit
 struct TrainingWeek: View {
     let sessions: [WorkoutSession]
     let split: TrainingSplit
-    let today: SplitDay
+    /// The day planned for today, shown until something has been trained.
+    let today: SplitDay?
     @Binding var selected: UUID?
 
     var body: some View {
@@ -17,13 +18,13 @@ struct TrainingWeek: View {
                 let session = sessions.first { $0.isFinished && calendar.isDate($0.startedAt, inSameDayAs: date) }
                 let day = session.flatMap(split.day(for:))
                 let active = offset == 0
-                let target = active ? today : day
-                Button { selected = target?.id } label: {
+                let target = active ? day ?? today : day
+                Button { selected = active ? nil : target?.id } label: {
                     DayCell(date: date, index: target.flatMap { split.position(of: $0) }, today: active)
                         .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(target == nil)
                     .accessibilityLabel(date.formatted(.dateTime.weekday(.wide).day().month()))
-                    .accessibilityValue(target?.title ?? "No split workout")
+                    .accessibilityValue((target?.title ?? "No split workout") + (active && day != nil ? ", done" : ""))
                     .accessibilityHint(target == nil ? "" : "Choose this split day")
             }
         }
@@ -56,13 +57,15 @@ struct TrainingHighlight: View {
     @Environment(\.trainingTheme) private var theme
     @Environment(PhoneAppModel.self) private var model
     let exercise: ExerciseDefinition
-    let sessions: [WorkoutSession]
+    @State private var recent = Memo<[SessionRecord]>()
 
     var body: some View {
         let end = Date.now
         let unit = model.profile.unit
         let start = end.addingTimeInterval(-30 * 86400)
-        let records = sessions.filter { $0.isFinished && $0.startedAt >= start.addingTimeInterval(-30 * 86400) }.map(\.record)
+        let records = recent.value(for: [AnyHashable(model.stamp), AnyHashable(exercise.id)]) {
+            model.queries.records(since: start.addingTimeInterval(-30 * 86400), exerciseID: exercise.id)
+        }
         let points = ProgressAnalytics.points(for: exercise.id, in: records, unit: unit)
         let previous = points.filter { $0.date < start }.map(\.topWeight).max()
         let top = points.filter { $0.date >= start }.map(\.topWeight).max()

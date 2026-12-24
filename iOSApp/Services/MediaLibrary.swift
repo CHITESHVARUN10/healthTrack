@@ -17,11 +17,13 @@ final class MediaLibrary: NSObject {
     enum Access { case unknown, full, limited, denied }
 
     private(set) var access: Access = .unknown
-    /// Bumped whenever Photos changes, so views reload thumbnails.
+    /// Bumped whenever Photos changes one of our photos, so views reload thumbnails.
     private(set) var revision = 0
     private(set) var missingCount = 0
 
     private let container: ModelContainer
+    /// Our photos as Photos last had them, to tell a change to one of them from any other change in the gallery.
+    private var tracked: PHFetchResult<PHAsset>?
     private let imageManager = PHCachingImageManager()
     private static let albumName = "WatchTrack"
 
@@ -168,20 +170,25 @@ final class MediaLibrary: NSObject {
         guard access == .full || access == .limited else { return }
         let ctx = container.mainContext
         let rows = (try? ctx.fetch(FetchDescriptor<ProgressMedia>())) ?? []
-        guard !rows.isEmpty else { missingCount = 0; return }
+        guard !rows.isEmpty else { missingCount = 0; tracked = nil; return }
         let found = PHAsset.fetchAssets(withLocalIdentifiers: rows.map(\.assetIdentifier), options: nil)
         var present = Set<String>()
         found.enumerateObjects { asset, _, _ in present.insert(asset.localIdentifier) }
+        tracked = found
+        var changed = false
         for row in rows {
             let missing = !present.contains(row.assetIdentifier)
             if row.isMissing != missing {
                 row.isMissing = missing
                 row.updatedAt = .now
+                changed = true
             }
         }
-        try? ctx.save()
+        if changed {
+            try? ctx.save()
+            revision += 1
+        }
         missingCount = rows.filter(\.isMissing).count
-        revision += 1
     }
 
     /// Removes the WatchTrack entry. `alsoFromPhotos` deletes the file from the gallery too (iOS asks to confirm).
@@ -231,7 +238,10 @@ final class MediaLibrary: NSObject {
 
 extension MediaLibrary: PHPhotoLibraryChangeObserver {
     nonisolated func photoLibraryDidChange(_ changeInstance: PHChange) {
-        Task { @MainActor in self.reconcile() }
+        Task { @MainActor in
+            if let tracked, changeInstance.changeDetails(for: tracked) != nil { revision += 1 }
+            reconcile()
+        }
     }
 }
 

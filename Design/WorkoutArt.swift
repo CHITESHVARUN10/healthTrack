@@ -59,6 +59,8 @@ struct ImprintBloom: View {
     /// Longer sets use a moving window on the wrist and paged prints on iPhone.
     static let capacity = 24
     static func pitch(_ count: Int) -> Double { 2 * .pi / Double(max(6, count)) }
+    /// The 60 directions around a petal's outline.
+    private static let around = (0..<60).map { (sin: sin(Double($0) * .pi / 30), cos: cos(Double($0) * .pi / 30)) }
 
     var body: some View {
         Canvas { context, size in
@@ -69,6 +71,8 @@ struct ImprintBloom: View {
             let n = min(count, Self.capacity)
             let pitch = Self.pitch(n)
             let layers = scale < 0.2 ? 15 : 46
+            // List icons are a few millimetres across: every second point of the outline is still finer than a pixel.
+            let step = scale < 0.2 ? 2 : 1
             if n == 0 {
                 let circle = Path(ellipseIn: CGRect(x: -139, y: -139, width: 278, height: 278))
                 context.stroke(circle, with: .color(TrainingTheme.lilac), style: StrokeStyle(lineWidth: 3, dash: [3, 10]))
@@ -89,12 +93,13 @@ struct ImprintBloom: View {
                     let outer = length - 34 * pow(1 - t, 1.8)
                     let breadth = min(1, pitch / 0.785) * (34 + 16 * sin(t * .pi))
                     var path = Path()
-                    for k in 0..<60 {
-                        let a = Double(k) * .pi / 30
-                        let y = breadth * sin(a)
-                        let r = (inner + outer + (outer - inner) * cos(a)) / 2
-                        let b = 0.41 * (t - 0.5) + (r - 110) * 0.005 + sin(a) * 0.02
-                        let point = CGPoint(x: r * sin(b) + y * cos(b), y: -r * cos(b) + y * sin(b))
+                    for k in stride(from: 0, to: 60, by: step) {
+                        let a = Self.around[k]
+                        let y = breadth * a.sin
+                        let r = (inner + outer + (outer - inner) * a.cos) / 2
+                        let b = 0.41 * (t - 0.5) + (r - 110) * 0.005 + a.sin * 0.02
+                        let sinB = sin(b), cosB = cos(b)
+                        let point = CGPoint(x: r * sinB + y * cosB, y: -r * cosB + y * sinB)
                         if k == 0 { path.move(to: point) } else { path.addLine(to: point) }
                     }
                     path.closeSubpath()

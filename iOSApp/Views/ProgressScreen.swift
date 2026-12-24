@@ -6,8 +6,6 @@ import WatchTrackKit
 struct ProgressScreen: View {
     @Environment(\.trainingTheme) private var theme
     @Environment(PhoneAppModel.self) private var model
-    @Query(filter: #Predicate<WorkoutSession> { $0.endedAt != nil },
-           sort: \WorkoutSession.startedAt) private var sessions: [WorkoutSession]
     @Query(filter: #Predicate<TrainingSplit> { $0.isActive }) private var splits: [TrainingSplit]
     @Query private var custom: [CustomExercise]
     @State private var section = 0
@@ -16,6 +14,7 @@ struct ProgressScreen: View {
     @State private var muscle: MuscleGroup?
     @State private var dayID: UUID?
     @State private var detail: ExerciseDefinition?
+    @State private var lifts = Memo<[LiftSummary]>()
 
     var body: some View {
         NavigationStack {
@@ -68,10 +67,11 @@ struct ProgressScreen: View {
 
     @ViewBuilder private var exercises: some View {
         let day = splits.first?.days.first { $0.id == dayID }
-        let records = sessions.map(\.record)
-        let logged = Set(records.flatMap(\.entries).filter { !$0.sets.isEmpty }.map(\.exerciseID))
-        let matches = (ExerciseCatalog.all + custom.map(\.definition)).filter {
-            logged.contains($0.id) && (day?.exerciseIDs.contains($0.id) ?? true) && (muscle == nil || muscle == $0.muscle)
+        let logged = lifts.value(for: model.stamp) {
+            model.queries.liftSummaries(of: ExerciseCatalog.all + custom.map(\.definition), unit: model.profile.unit)
+        }
+        let matches = logged.filter {
+            (day?.exerciseIDs.contains($0.id) ?? true) && (muscle == nil || muscle == $0.exercise.muscle)
         }
         if theme.id == .imprint {
             Menu {
@@ -123,10 +123,10 @@ struct ProgressScreen: View {
                 }
             }
             LazyVStack(spacing: theme.id == .imprint ? 0 : 21) {
-                ForEach(matches) { exercise in
+                ForEach(matches) { lift in
                     if theme.id == .imprint { ImprintRule() }
-                    Button { detail = exercise } label: {
-                        ExerciseLine(exercise: exercise, records: records, unit: model.profile.unit)
+                    Button { detail = lift.exercise } label: {
+                        ExerciseLine(lift: lift, unit: model.profile.unit)
                     }.buttonStyle(.plain)
                 }
                 if theme.id == .imprint {
@@ -141,29 +141,20 @@ struct ProgressScreen: View {
 private struct ExerciseLine: View {
     @Environment(\.trainingTheme) private var theme
     @Environment(\.colorScheme) private var mode
-    let exercise: ExerciseDefinition
-    let records: [SessionRecord]
+    let lift: LiftSummary
     let unit: WeightUnit
 
     var body: some View {
-        let end = Date.now
-        let start = end.addingTimeInterval(-30 * 86400)
-        let points = ProgressAnalytics.points(for: exercise.id, in: records, unit: unit)
-            .filter { $0.date >= start.addingTimeInterval(-30 * 86400) && $0.date < end }
-        let previous = points.filter { $0.date < start }.map(\.topWeight).max()
-        let current = points.filter { $0.date >= start }.map(\.topWeight).max()
-        let verdict = ProgressAnalytics.verdict(for: exercise.id, in: records, unit: unit, end: end)
+        let current = lift.top
         if theme.id == .imprint {
-            let latest = records.reversed().lazy.flatMap(\.entries).first { $0.exerciseID == exercise.id && !$0.sets.isEmpty }
-            let set = latest?.sets.max { $0.order < $1.order }
             let load = current.map { $0 > 0 ? "\(WorkoutFormat.number($0)) \(unit.rawValue)" : "Body weight" }
-            ImprintEntry(title: exercise.name, value: load ?? "–",
-                         note: change(previous, current, verdict.grindChangeAtMatchedWeight),
-                         petals: set?.reps ?? 0, times: set?.metrics?.repDurations ?? [])
+            ImprintEntry(title: lift.exercise.name, value: load ?? "–",
+                         note: change(lift.previousTop, current, lift.grindChange),
+                         petals: lift.lastReps, times: lift.lastRepDurations)
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 AdaptiveRow {
-                    Text(exercise.name).font(.headline).multilineTextAlignment(.leading)
+                    Text(lift.exercise.name).font(.headline).multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
                     if let current {
                         Text(current > 0 ? "\(WorkoutFormat.number(current)) \(unit.rawValue)" : "Body weight")
@@ -172,17 +163,16 @@ private struct ExerciseLine: View {
                     }
                 }
                 HStack(alignment: .bottom, spacing: 12) {
-                    Text(change(previous, current, verdict.grindChangeAtMatchedWeight))
+                    Text(change(lift.previousTop, current, lift.grindChange))
                         .font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
                         .foregroundStyle(theme.ink(mode).opacity(0.82))
                     Spacer(minLength: 0)
-                    if points.count > 1 {
-                        let recent = Array(points.suffix(10))
-                        let weights = recent.map(\.topWeight)
+                    if lift.recentTops.count > 1 {
+                        let weights = lift.recentTops
                         let low = (weights.min() ?? 0) * 0.85
                         let range = max(0.01, (weights.max() ?? 1) - low)
                         TrainingMarks(values: weights.map { ($0 - low) / range },
-                                      selected: recent.count - 1)
+                                      selected: weights.count - 1)
                             .frame(width: 92, height: 30)
                     }
                 }
@@ -210,15 +200,16 @@ private struct ExerciseLine: View {
 struct ExerciseDetail: View {
     @Environment(\.trainingTheme) private var theme
     @Environment(PhoneAppModel.self) private var model
-    @Query(filter: #Predicate<WorkoutSession> { $0.endedAt != nil },
-           sort: \WorkoutSession.startedAt) private var sessions: [WorkoutSession]
     let exercise: ExerciseDefinition
+    @State private var recent = Memo<[SessionRecord]>()
     @State private var selectedBucket: Int?
 
     var body: some View {
         let unit = model.profile.unit
         let now = Date.now
-        let records = sessions.filter { $0.startedAt >= now.addingTimeInterval(-60 * 86400) }.map(\.record)
+        let records = recent.value(for: model.stamp) {
+            model.queries.records(since: now.addingTimeInterval(-60 * 86400), exerciseID: exercise.id)
+        }
         let verdict = ProgressAnalytics.verdict(for: exercise.id, in: records, unit: unit, end: now)
         let points = ProgressAnalytics.points(for: exercise.id, in: records, unit: unit)
         LogPage {

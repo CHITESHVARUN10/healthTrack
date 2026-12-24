@@ -77,6 +77,7 @@ func run(_ samples: [MotionSample], config: RepDetector.Configuration = .init())
 @Suite struct RepDetectorTests {
     @Test func countsTenCurls() {
         var synth = Synth()
+        synth.restAfter = 12
         let (detector, events) = run(synth.samples(durations: Array(repeating: 2.0, count: 10), shape: Synth.curl))
         #expect(detector.repCount == 10)
         #expect(events.contains { if case .setEnded = $0 { true } else { false } })

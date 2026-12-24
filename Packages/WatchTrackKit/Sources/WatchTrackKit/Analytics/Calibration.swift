@@ -7,6 +7,16 @@ import SwiftData
 /// set should start at the right number. Only a consistent habit counts: at least three recent sets, most
 /// of them corrected the same way. One-off corrections (a dropped rep, a mistap) change nothing.
 public enum RepCalibration {
+    /// When this device first ran the current way of counting. Corrections to an older one say nothing about it:
+    /// they would add reps the watch no longer misses. Bump the number when `RepDetector`'s rules change.
+    public static var trustedSince: Date {
+        let key = "repCounting.since.v3"
+        if let since = UserDefaults.standard.object(forKey: key) as? Date { return since }
+        let now = Date.now
+        UserDefaults.standard.set(now, forKey: key)
+        return now
+    }
+
     /// - Parameter pairs: (detected, logged) for recent sets of one exercise, newest first.
     /// - Returns: reps to add to the detected count (0 when there is no clear habit).
     public static func offset(_ pairs: [(detected: Int, logged: Int)]) -> Int {
@@ -41,10 +51,14 @@ public enum TreadmillCalibration {
 
 public extension TrainingQueries {
     /// (detected, logged) for the most recent sets of an exercise where the watch counted reps, newest first.
-    func repCorrections(exerciseID: String, limit: Int = 8) -> [(detected: Int, logged: Int)] {
-        let entries = (try? context.fetch(FetchDescriptor<ExerciseEntry>(predicate: #Predicate { $0.exerciseID == exerciseID }))) ?? []
-        return entries.flatMap(\.sets)
-            .filter { $0.detectedReps != nil && $0.endReason != .loggedOnly }
+    /// Only sets since `since`, if given.
+    func repCorrections(exerciseID: String, since: Date = .distantPast, limit: Int = 8) -> [(detected: Int, logged: Int)] {
+        var counted: [SetLog] = []
+        visitEntries(of: exerciseID) { entry, session in
+            counted += entry.sets.filter { $0.detectedReps != nil && $0.endReason != .loggedOnly && $0.startedAt >= since }
+            return counted.count < limit && session.startedAt >= since.addingTimeInterval(-86_400)
+        }
+        return counted
             .sorted { $0.startedAt > $1.startedAt }
             .prefix(limit)
             .map { ($0.detectedReps ?? 0, $0.reps) }

@@ -15,7 +15,7 @@ enum WatchSample: String, CaseIterable, View {
     case walk, run, treadmill, treadmillWalk = "treadmill-walk", sprint, recovery
     case cardioDim = "cardio-dim", paused, cardioControls = "cardio-controls", intervals
     case runSummary = "run-summary", treadmillSummary = "treadmill-summary", corrected, correction
-    case liftBest = "lift-best", runBest = "run-best", homeLarge = "home-large", swap, gps
+    case liftBest = "lift-best", runBest = "run-best", homeLarge = "home-large", homeDone = "home-done", swap, gps
 
     static var launch: Self? {
         let args = ProcessInfo.processInfo.arguments
@@ -48,7 +48,7 @@ enum WatchSample: String, CaseIterable, View {
 
     @ViewBuilder private var face: some View {
         switch self {
-        case .home, .homeLarge, .restDay, .free, .swap:
+        case .home, .homeDone, .homeLarge, .restDay, .free, .swap:
             let plan = TodayPlan(title: self == .free ? nil : self == .restDay ? "Recovery" : self == .swap ? "Legs & abs" : "Push",
                                  index: self == .free ? nil : self == .restDay ? 3 : 2,
                                  days: self == .free ? 0 : 7, isRest: self == .restDay,
@@ -56,7 +56,8 @@ enum WatchSample: String, CaseIterable, View {
                                  previous: [.init(reps: 8, times: [2,2.2,2.1,2.4,2.4,2.5,2.7,2.9], detail: "3 sets · 82.5 kg")],
                                  previousSets: self == .free || self == .restDay ? nil : 10,
                                  steps: 8142, week: [true, true, false, true, false, false, false],
-                                 swapNote: self == .swap ? "Swapped on iPhone, not Arms" : nil)
+                                 swapNote: self == .swap ? "Swapped on iPhone, not Arms" : nil,
+                                 doneToday: self == .homeDone ? "Arms" : nil)
             Dashboard(plan: plan, start: { _ in }) { daysView } cardio: { CardioBrowser { _ in } }
         case .days: NavigationStack { daysView }
         case .modes, .treadmillModes:

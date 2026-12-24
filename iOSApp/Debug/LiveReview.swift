@@ -17,6 +17,8 @@ struct LiveReview: View {
                 lock(.resting)
                 caption("Lock screen, lifting")
                 lock(.lifting)
+                caption("Lock screen, finished")
+                lock(.finished)
                 caption("Dynamic Island, expanded")
                 island(.resting)
                 island(.lifting)

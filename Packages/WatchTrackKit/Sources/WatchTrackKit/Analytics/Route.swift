@@ -99,6 +99,11 @@ public struct RouteAnalysis: Sendable {
     public let speeds: [Double]
     /// Index of points that start a new stretch after a pause or signal loss. The line is not drawn into them.
     public let breaks: Set<Int>
+    /// The slow and fast ends of the colour scale: the 10th and 90th percentile of moving speed,
+    /// so a single stop or a downhill burst doesn't wash everything else into one colour.
+    public let speedScale: ClosedRange<Double>
+    /// Index of the fastest point, for the "fastest here" marker.
+    public let fastestIndex: Int?
 
     /// A gap longer than this (seconds) is treated as a pause.
     public static let pauseGap: Double = 25
@@ -130,10 +135,14 @@ public struct RouteAnalysis: Sendable {
         self.cumulative = cumulative
         self.breaks = breaks
         // Five-point moving average, so one noisy fix doesn't paint a stripe.
-        self.speeds = raw.indices.map { i in
+        let speeds = raw.indices.map { i in
             let window = raw[max(0, i - 2)...min(raw.count - 1, i + 2)]
             return window.reduce(0, +) / Double(window.count)
         }
+        self.speeds = speeds
+        // Every point's colour needs the scale, so it's worked out once here.
+        speedScale = Self.scale(speeds, breaks: breaks)
+        fastestIndex = speeds.indices.filter { !breaks.contains($0) }.max { speeds[$0] < speeds[$1] }
     }
 
     public var isEmpty: Bool { points.count < 2 }
@@ -161,9 +170,23 @@ public struct RouteAnalysis: Sendable {
         return gain
     }
 
-    /// The slow and fast ends of the colour scale: the 10th and 90th percentile of moving speed,
-    /// so a single stop or a downhill burst doesn't wash everything else into one colour.
-    public var speedScale: ClosedRange<Double> {
+    /// Height along the way for a small chart: at most about `limit` readings, keeping the lowest and highest of each
+    /// short stretch so no peak is lost.
+    public func elevationProfile(limit: Int = 300) -> [(km: Double, meters: Double)] {
+        let readings = points.indices.compactMap { i in points[i].alt.map { (km: cumulative[i] / 1000, meters: $0) } }
+        guard readings.count > limit, limit >= 4 else { return readings }
+        let stretches = (limit - 2) / 2
+        var kept = [0]
+        for k in 0..<stretches {
+            let from = 1 + k * (readings.count - 2) / stretches, to = 1 + (k + 1) * (readings.count - 2) / stretches
+            guard let low = (from..<to).min(by: { readings[$0].meters < readings[$1].meters }),
+                  let high = (from..<to).max(by: { readings[$0].meters < readings[$1].meters }) else { continue }
+            kept += low == high ? [low] : [min(low, high), max(low, high)]
+        }
+        return (kept + [readings.count - 1]).map { readings[$0] }
+    }
+
+    private static func scale(_ speeds: [Double], breaks: Set<Int>) -> ClosedRange<Double> {
         let moving = speeds.enumerated().filter { !breaks.contains($0.offset) && $0.element > 0.3 }.map(\.element).sorted()
         guard let lo = RouteMath.percentile(moving, 0.1), let hi = RouteMath.percentile(moving, 0.9), hi > lo + 0.05 else {
             let s = moving.first ?? 1
@@ -251,12 +274,7 @@ public struct RouteAnalysis: Sendable {
             let i = points.count - 1
             return RouteSample(lat: last.lat, lon: last.lon, heading: heading(from: max(i - 1, 0)), speed: speeds[i], meters: distance, t: last.t)
         }
-        // Binary search for the point at or before t.
-        var lo = 0, hi = points.count - 1
-        while hi - lo > 1 {
-            let mid = (lo + hi) / 2
-            if points[mid].t <= t { lo = mid } else { hi = mid }
-        }
+        let lo = index(at: t), hi = lo + 1
         let a = points[lo], b = points[hi]
         let f = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0
         // During a pause, hold at the last position instead of gliding across the gap.
@@ -268,11 +286,33 @@ public struct RouteAnalysis: Sendable {
                            meters: cumulative[lo] + (cumulative[hi] - cumulative[lo]) * f, t: t)
     }
 
+    /// The last point reached by `t` seconds into the session, leaving at least one point after it.
+    public func index(at t: Double) -> Int {
+        var lo = 0, hi = points.count - 1
+        while hi - lo > 1 {
+            let mid = (lo + hi) / 2
+            if points[mid].t <= t { lo = mid } else { hi = mid }
+        }
+        return lo
+    }
+
+    /// The first point at least `meters` along the route, or nil past the end. Distances never go down, so a
+    /// binary search finds it.
+    private func firstIndex(atLeast meters: Double) -> Int? {
+        guard distance >= meters else { return nil }
+        var lo = 0, hi = cumulative.count - 1
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if cumulative[mid] >= meters { hi = mid } else { lo = mid + 1 }
+        }
+        return lo
+    }
+
     /// Same as `sample(at:)` but by distance, for scrubbing along the route.
     public func sample(atMeters meters: Double) -> RouteSample? {
         guard points.count > 1 else { return sample(at: 0) }
         let target = min(max(meters, 0), distance)
-        guard let hi = cumulative.firstIndex(where: { $0 >= target }), hi > 0 else { return sample(at: points[0].t) }
+        guard let hi = firstIndex(atLeast: target), hi > 0 else { return sample(at: points[0].t) }
         let span = cumulative[hi] - cumulative[hi - 1]
         let f = span > 0 ? (target - cumulative[hi - 1]) / span : 0
         return sample(at: points[hi - 1].t + f * (points[hi].t - points[hi - 1].t))
@@ -283,7 +323,7 @@ public struct RouteAnalysis: Sendable {
         guard points.count > 1 else { return 0 }
         let a = points[min(index, points.count - 2)]
         let goal = cumulative[min(index, points.count - 1)] + 25
-        let ahead = cumulative.firstIndex { $0 >= goal } ?? points.count - 1
+        let ahead = firstIndex(atLeast: goal) ?? points.count - 1
         let b = points[max(ahead, min(index + 1, points.count - 1))]
         return RouteMath.bearing(a, b)
     }
@@ -297,11 +337,6 @@ public struct RouteAnalysis: Sendable {
             b.minLon = min(b.minLon, p.lon); b.maxLon = max(b.maxLon, p.lon)
         }
         return b
-    }
-
-    /// Index of the fastest and slowest moving points, for "fastest here" markers.
-    public var fastestIndex: Int? {
-        speeds.indices.filter { !breaks.contains($0) }.max { speeds[$0] < speeds[$1] }
     }
 }
 
@@ -360,13 +395,77 @@ public enum RouteMath {
         return zip(xs, ys).map { (x: ($0 - minX + (side - width) / 2) / side, y: ($1 - minY + (side - height) / 2) / side) }
     }
 
+    /// The route for storage: `RouteCodec`'s compact form, or JSON if that can't hold these exact values.
     public static func encode(_ points: [RoutePoint]) -> Data? {
-        points.isEmpty ? nil : try? JSONEncoder().encode(points)
+        points.isEmpty ? nil : RouteCodec.encode(points) ?? (try? JSONEncoder().encode(points))
     }
 
+    /// Reads both forms; routes saved before the compact one are JSON.
     public static func decode(_ data: Data?) -> [RoutePoint] {
         guard let data else { return [] }
+        if let points = RouteCodec.decode(data) { return points }
         return (try? JSONDecoder().decode([RoutePoint].self, from: data)) ?? []
+    }
+}
+
+/// Stores a route in about a tenth of the space of JSON and reads it back many times faster.
+///
+/// The recorder already rounds every reading (0.1 s, 0.000001°, 0.1 m, 0.01 m/s), so each is a whole number of
+/// those steps. They're kept as the change from the point before, one kind of reading after another, then compressed.
+enum RouteCodec {
+    private static let marker = Data("WTR1".utf8) // JSON starts with "[", so the two can't be confused
+    private static let missing = Int32.min
+    private static let steps = (t: 10.0, degrees: 1e6, alt: 10.0, speed: 100.0)
+
+    /// Nil when a value isn't on its step, so nothing is ever rounded away.
+    static func encode(_ points: [RoutePoint]) -> Data? {
+        var columns: [Int32] = []
+        columns.reserveCapacity(points.count * 5)
+        var exact = true
+        func whole(_ value: Double, _ step: Double) -> Int32 {
+            guard let n = Int32(exactly: (value * step).rounded()), n != missing, Double(n) / step == value else { exact = false; return 0 }
+            return n
+        }
+        func add(_ reading: (RoutePoint) -> Int32) {
+            var last: Int32 = 0
+            for point in points {
+                let n = reading(point)
+                guard n != missing else { columns.append(missing); continue }
+                let (change, tooBig) = n.subtractingReportingOverflow(last)
+                if tooBig || change == missing { exact = false }
+                columns.append(change)
+                last = n
+            }
+        }
+        add { whole($0.t, steps.t) }
+        add { whole($0.lat, steps.degrees) }
+        add { whole($0.lon, steps.degrees) }
+        add { $0.alt.map { whole($0, steps.alt) } ?? missing }
+        add { $0.speed.map { whole($0, steps.speed) } ?? missing }
+        guard exact else { return nil }
+        let bytes = columns.withUnsafeBytes { Data($0) } // every Apple device is little-endian
+        return (try? (bytes as NSData).compressed(using: .zlib) as Data).map { marker + $0 }
+    }
+
+    static func decode(_ data: Data) -> [RoutePoint]? {
+        guard data.starts(with: marker),
+              let bytes = try? (Data(data.dropFirst(marker.count)) as NSData).decompressed(using: .zlib) as Data,
+              bytes.count.isMultiple(of: 5 * MemoryLayout<Int32>.size) else { return nil }
+        let count = bytes.count / (5 * MemoryLayout<Int32>.size)
+        return bytes.withUnsafeBytes { raw in
+            var last: (Int32, Int32, Int32, Int32, Int32) = (0, 0, 0, 0, 0)
+            func next(_ column: Int, _ i: Int, _ last: inout Int32) -> Int32? {
+                let change = raw.loadUnaligned(fromByteOffset: (column * count + i) * MemoryLayout<Int32>.size, as: Int32.self)
+                guard change != missing else { return nil }
+                last &+= change
+                return last
+            }
+            return (0..<count).map { i in
+                RoutePoint(t: Double(next(0, i, &last.0) ?? 0) / steps.t, lat: Double(next(1, i, &last.1) ?? 0) / steps.degrees,
+                           lon: Double(next(2, i, &last.2) ?? 0) / steps.degrees, alt: next(3, i, &last.3).map { Double($0) / steps.alt },
+                           speed: next(4, i, &last.4).map { Double($0) / steps.speed })
+            }
+        }
     }
 }
 

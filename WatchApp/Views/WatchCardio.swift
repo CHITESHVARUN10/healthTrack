@@ -49,7 +49,6 @@ struct CardioSummary: View {
     @Environment(CardioWorkoutController.self) private var cardio
     let record: CardioSession
     @State private var correcting = false
-    @Query private var records: [PersonalRecord]
     @Environment(\.modelContext) private var context
 
     /// Starts the console-distance entry near the likely answer: the watch's distance scaled by how far off it
@@ -62,7 +61,9 @@ struct CardioSummary: View {
 
     private var beaten: [PersonalRecord] {
         if record.reportedDistanceMeters == nil { return cardio.newRecords }
-        return records.filter { $0.cardioID == record.id && $0.previousValue != nil }
+        let id: UUID? = record.id
+        let records = try? context.fetch(FetchDescriptor<PersonalRecord>(predicate: #Predicate { $0.cardioID == id }))
+        return (records ?? []).filter { $0.previousValue != nil }
     }
 
     var body: some View {

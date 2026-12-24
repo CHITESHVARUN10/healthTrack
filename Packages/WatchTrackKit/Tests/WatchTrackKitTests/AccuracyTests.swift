@@ -8,6 +8,7 @@ import Testing
         var synth = Synth()
         synth.rate = 100
         synth.noise = 0.03
+        synth.restAfter = 12
         var rng = SplitMix(seed: 11)
         let clean = synth.samples(durations: Array(repeating: 1.8, count: 10), shape: Synth.curl)
         let jittered = clean.enumerated().compactMap { i, s -> MotionSample? in
@@ -155,7 +156,7 @@ import Testing
     @Test func unrackingDoesNotStopSquatsAtTwo() {
         var a = Synth(); a.rate = 100; a.restAfter = 1.5
         let setup = a.samples(durations: [1.4, 1.4], pause: 0.6, shape: Self.setupTwist)
-        var b = Synth(restBefore: 0.5, restAfter: 8); b.rate = 100; b.rng = SplitMix(seed: 21)
+        var b = Synth(restBefore: 0.5, restAfter: 14); b.rate = 100; b.rng = SplitMix(seed: 21)
         let squats = b.samples(durations: Array(repeating: 2.5, count: 8), pause: 0.6, shape: Self.squat)
         let offset = (setup.last?.time ?? 0) + 0.01
         let (detector, events) = run(setup + squats.map { MotionSample(time: $0.time + offset, gravity: $0.gravity, userAcceleration: $0.userAcceleration) },
@@ -265,7 +266,7 @@ private func add(_ gate: inout SetStartGate, _ rep: SetStartGate.Rep) -> Bool { 
 @Suite struct HorizontalMovementTests {
     /// Still → reps → still at 100 Hz, with sensor noise on every channel. `shape` gets the fraction through the
     /// current rep and the rep's length, and returns (gravity, user acceleration in g, rotation rate in rad/s).
-    static func samples(reps: Int, duration: Double, pause: Double = 0.4, restBefore: Double = 3, restAfter: Double = 8,
+    static func samples(reps: Int, duration: Double, pause: Double = 0.4, restBefore: Double = 3, restAfter: Double = 12,
                         seed: UInt64 = 5,
                         shape: (Double?, Double) -> (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)) -> [MotionSample] {
         var rng = SplitMix(seed: seed)
@@ -326,11 +327,12 @@ private func add(_ gate: inout SetStartGate, _ rep: SetStartGate.Rep) -> Bool { 
         }
     }
 
-    /// What went wrong in the gym: counted as a raise, the same flys are mostly invisible.
-    @Test func flysWereInvisibleAsARaise() {
-        let samples = Self.samples(reps: 10, duration: 2.2, shape: Self.fly(sweep: 1.2))
-        let (detector, _) = run(samples, config: .tuned(for: .shoulderArc))
-        #expect(detector.repCount < 5)
+    /// A rear delt fly logged as the dumbbell one but done on the machine: tilt and travel see nothing, so the turning
+    /// signal takes over.
+    @Test func machineFlyCountsUnderTheDumbbellName() {
+        let samples = Self.samples(reps: 10, duration: 2.2, shape: Self.fly(sweep: 1.4))
+        let (detector, _) = run(samples, config: .tuned(for: ExerciseCatalog.definition(for: "rear-delt-fly")!))
+        #expect(detector.repCount == 10)
     }
 
     @Test func seatedRowsCount() {

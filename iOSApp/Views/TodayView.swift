@@ -9,7 +9,9 @@ struct TodayView: View {
     @Environment(PhoneCardioTracker.self) private var cardio
     @Environment(\.colorScheme) private var mode
     @Query(filter: #Predicate<TrainingSplit> { $0.isActive }) private var splits: [TrainingSplit]
-    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
+    /// The last 60 days: this week's strip, the last month's highlight and anything still open. Loading every workout
+    /// ever made this screen slower with each one.
+    @Query private var sessions: [WorkoutSession]
     @Binding var setup: Bool
     @Environment(\.dynamicTypeSize) private var type
     @State private var selected: UUID?
@@ -18,6 +20,15 @@ struct TodayView: View {
     @State private var showCardio = false
     @State private var summary: WorkoutSession?
     @State private var cardioSummary: CardioSession?
+    /// Changes at midnight and on return to the app, so "done today" doesn't linger into the next day.
+    @State private var today = Calendar.current.startOfDay(for: .now)
+    @Environment(\.scenePhase) private var phase
+
+    init(setup: Binding<Bool>) {
+        _setup = setup
+        let cutoff = Calendar.current.startOfDay(for: .now.addingTimeInterval(-60 * 86_400))
+        _sessions = Query(filter: #Predicate { $0.startedAt >= cutoff }, sort: \WorkoutSession.startedAt, order: .reverse)
+    }
 
     private var open: WorkoutSession? {
         sessions.first { !$0.isFinished && $0.source == .phone }
@@ -27,6 +38,7 @@ struct TodayView: View {
         let split = splits.first
         let suggested = split.flatMap(model.queries.suggestedDay)
         let day = split?.days.first { $0.id == selected } ?? suggested
+        let done = selected == nil ? model.queries.finishedToday(split: split, now: max(today, .now)) : nil
         Group {
             if live.isLive, let snapshot = live.snapshot {
                 MirroredWorkout(snapshot: snapshot)
@@ -38,12 +50,17 @@ struct TodayView: View {
                 PhoneCardioView(summary: $cardioSummary)
             } else {
                 LogPage {
-                    if theme.id == .imprint, let day, let split, !day.isRest, !day.exerciseIDs.isEmpty {
+                    if let done {
+                        DoneToday(session: done, next: suggested) { showCardio = true } trainNext: { selected = suggested?.id }
+                        if let split {
+                            TrainingWeek(sessions: sessions, split: split, today: suggested, selected: $selected)
+                            RotationStrip(split: split, done: true)
+                        }
+                        CheckInPrompt()
+                    } else if theme.id == .imprint, let day, let split, !day.isRest, !day.exerciseIDs.isEmpty {
                         let lifts = day.exerciseIDs.compactMap { id -> PlannedLift? in
                             guard let exercise = model.queries.exercise(id: id) else { return nil }
-                            let sets = sessions.lazy.filter(\.isFinished).flatMap(\.entries)
-                                .first { $0.exerciseID == id && !$0.sets.isEmpty }?.orderedSets ?? []
-                            return PlannedLift(exercise: exercise, sets: sets)
+                            return PlannedLift(exercise: exercise, sets: model.queries.previousSets(exerciseID: id, finishedOnly: true))
                         }
                         let first = lifts.first { $0.id == choice }?.exercise ?? lifts.first?.exercise
                         ImprintPlan(day: day, lifts: lifts, unit: model.profile.unit, choice: $choice) {
@@ -124,7 +141,7 @@ struct TodayView: View {
                         if day?.isRest == true { cardioButton }
                         if let day, !day.isRest,
                            let id = day.exerciseIDs.first, let exercise = model.queries.exercise(id: id) {
-                            TrainingHighlight(exercise: exercise, sessions: sessions)
+                            TrainingHighlight(exercise: exercise)
                         }
                         CheckInPrompt()
                         if let day, !day.isRest, !day.exerciseIDs.isEmpty {
@@ -133,6 +150,8 @@ struct TodayView: View {
                     }
                 }
                 .onChange(of: selected) { choice = nil }
+                .onChange(of: phase) { noticeDay() }
+                .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in noticeDay() }
                 .navigationTitle(theme.id == .imprint ? "" : Date.now.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)))
                 .navigationBarTitleDisplayMode(.inline)
                 .sheet(isPresented: $showCardio) {
@@ -171,6 +190,13 @@ struct TodayView: View {
                     .toolbar { Button("Done") { summary = nil } }
             }
         }
+    }
+
+    private func noticeDay() {
+        let now = Calendar.current.startOfDay(for: .now)
+        guard now != today else { return }
+        today = now
+        selected = nil
     }
 
     private var cardioButton: some View {

@@ -60,6 +60,8 @@ struct LogFace: View {
     @State var adjustingReps = false
     let save: (Double, Int, Int?) -> Void
     let discard: () -> Void
+    /// Called when anything on this screen is changed or opened.
+    var touched: () -> Void = {}
     @State private var rating = false
     @State var confirm = false
 
@@ -72,6 +74,10 @@ struct LogFace: View {
         GeometryReader { proxy in
             editor.frame(width: proxy.size.width, height: proxy.size.height)
         }.ignoresSafeArea(.container, edges: .vertical)
+            .onChange(of: weight) { touched() }
+            .onChange(of: reps) { touched() }
+            .onChange(of: effort) { touched() }
+            .onChange(of: rating || confirm || adjustingReps) { touched() }
     }
 
     private func stepper(_ value: Binding<Double>, unit: String, step: Double, limit: Double, isReps: Bool) -> some View {

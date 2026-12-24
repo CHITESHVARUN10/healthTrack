@@ -16,6 +16,10 @@ struct TimedRep: Sendable, Hashable {
 enum MotionEvent: Sendable {
     case rep(TimedRep)
     case setEnded(lastRepEnd: Date)
+    /// The lifter carried on after the set had ended. Every rep of the set.
+    case setResumed([TimedRep])
+    /// The count was corrected. The reps that stand.
+    case recounted([TimedRep])
 }
 
 /// Streams 100 Hz device motion into a `RepDetector` off the main thread and reports reps back on main.
@@ -35,6 +39,9 @@ nonisolated final class MotionTracker: @unchecked Sendable {
     // Touched only on `serial`.
     private var detector = RepDetector()
     private var paused = false
+    /// The last two minutes of motion, for `keepRecording`.
+    private var recent: [MotionSample] = []
+    private static let recentSeconds = 120.0
 
     /// Called on the main actor.
     var onEvent: (@MainActor @Sendable (MotionEvent) -> Void)?
@@ -47,6 +54,7 @@ nonisolated final class MotionTracker: @unchecked Sendable {
         serial.async {
             self.detector = RepDetector(configuration: configuration)
             self.paused = false
+            self.recent.removeAll(keepingCapacity: true)
         }
         guard manager.isDeviceMotionAvailable, !manager.isDeviceMotionActive else { return }
         // 100 Hz is CMMotionManager's ceiling; the detector uses real timestamps so the rate only adds detail.
@@ -62,10 +70,38 @@ nonisolated final class MotionTracker: @unchecked Sendable {
         serial.async { self.paused = true }
     }
 
-    /// Forgets reps that began before `date` (setup movement before a set the lifter started by hand).
+    /// Forgets reps that began before `date` (setup movement before the set).
     func discardReps(before date: Date) {
-        let uptime = ProcessInfo.processInfo.systemUptime + date.timeIntervalSinceNow
+        let uptime = Self.uptime(date)
         serial.async { self.detector.discardReps(before: uptime) }
+    }
+
+    /// The lifter started a set by hand: what came before was setup, and what follows is reps.
+    func begin(at date: Date) {
+        let uptime = Self.uptime(date)
+        serial.async { self.detector.begin(at: uptime) }
+    }
+
+    /// The reps counted so far, still listening for more.
+    func counted() async -> [TimedRep] {
+        await withCheckedContinuation { continuation in
+            serial.async { continuation.resume(returning: self.detector.reps.map(self.timed)) }
+        }
+    }
+
+    /// Keeps the motion of a set that was just saved, on this watch only, so a miscounted lift can be looked into.
+    func keepRecording(of exerciseID: String, from start: Date, to end: Date, detected: Int, logged: Int) {
+        let from = Self.uptime(start), to = Self.uptime(end)
+        serial.async {
+            // A few seconds either side show the setup and how the weight was put down.
+            let samples = self.recent.filter { $0.time >= from - 8 && $0.time <= to + 15 }
+            guard let first = samples.first else { return }
+            let recording = MotionRecording(exerciseID: exerciseID, recordedAt: start, setStart: from - first.time, setEnd: to - first.time,
+                                            detected: detected, logged: logged, samples: samples)
+            DispatchQueue.global(qos: .utility).async {
+                try? recording.save(in: URL.applicationSupportDirectory.appending(path: "Motion"), keep: 60)
+            }
+        }
     }
 
     /// Stops the sensor entirely.
@@ -92,11 +128,17 @@ nonisolated final class MotionTracker: @unchecked Sendable {
                                   gravity: SIMD3(motion.gravity.x, motion.gravity.y, motion.gravity.z),
                                   userAcceleration: SIMD3(motion.userAcceleration.x, motion.userAcceleration.y, motion.userAcceleration.z),
                                   rotationRate: SIMD3(motion.rotationRate.x, motion.rotationRate.y, motion.rotationRate.z))
+        recent.append(sample)
+        if recent.count > 1000, sample.time - recent[0].time > Self.recentSeconds + 10 {
+            recent.removeFirst(recent.firstIndex { $0.time >= sample.time - Self.recentSeconds } ?? 0)
+        }
         for event in detector.process(sample) {
             let mapped: MotionEvent
             switch event {
             case .rep(let rep): mapped = .rep(timed(rep))
             case .setEnded(let end): mapped = .setEnded(lastRepEnd: Self.date(end))
+            case .setResumed(let reps): mapped = .setResumed(reps.map(timed))
+            case .recounted(let reps): mapped = .recounted(reps.map(timed))
             }
             if let onEvent {
                 Task { @MainActor in onEvent(mapped) }
@@ -113,5 +155,9 @@ nonisolated final class MotionTracker: @unchecked Sendable {
     /// a boot date fixed at launch drifts by every sleep since, so the offset is taken fresh each time.
     private static func date(_ uptime: TimeInterval) -> Date {
         Date(timeIntervalSinceNow: uptime - ProcessInfo.processInfo.systemUptime)
+    }
+
+    private static func uptime(_ date: Date) -> TimeInterval {
+        ProcessInfo.processInfo.systemUptime + date.timeIntervalSinceNow
     }
 }

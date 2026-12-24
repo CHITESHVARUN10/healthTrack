@@ -75,6 +75,8 @@ final class StrengthWorkoutController: NSObject {
     private let pedometer = CMPedometer()
     private var stepLog: [(date: Date, steps: Int)] = []
     private var restTask: Task<Void, Never>?
+    /// Set once the weight or reps of the pending set have been changed (see `pendingTouched`).
+    private var isPendingTouched = false
 
     private var writer: SessionWriter { SessionWriter(context: container.mainContext) }
     private var queries: TrainingQueries { TrainingQueries(context: container.mainContext) }
@@ -370,7 +372,7 @@ final class StrengthWorkoutController: NSObject {
         restReps = []
         startGate.reset()
         // Anything counted before the tap was setup (walking over, gripping, unracking).
-        if canCountReps { motion.discardReps(before: now.addingTimeInterval(-0.5)) }
+        if canCountReps { motion.begin(at: now.addingTimeInterval(-0.5)) }
         phase = .lifting
         publish()
     }
@@ -382,8 +384,17 @@ final class StrengthWorkoutController: NSObject {
         closeSet(reps: reps.isEmpty ? liveReps : reps, end: .now, reason: .manual)
     }
 
+    /// The lifter is changing the weight or reps: they're done lifting, so arm movement no longer reopens the set.
+    func pendingTouched() {
+        guard phase == .logging, !isPendingTouched else { return }
+        isPendingTouched = true
+    }
+
     func logPendingSet(weight: Double, reps: Int, feltEffort: Int?) {
         guard let pending, var times = pendingTimes, let entry, let session else { return }
+        if canCountReps {
+            motion.keepRecording(of: entry.exerciseID, from: times.start, to: times.end, detected: times.reps.count, logged: reps)
+        }
         // How hard it felt counts for half the grind score, so fold it in before saving.
         times.metrics.grind = Effort.grind(metrics: times.metrics, profile: profile, feltEffort: feltEffort)
         let set = writer.addSet(to: entry, id: pending.setID, startedAt: times.start, endedAt: times.end, reps: reps,
@@ -460,6 +471,10 @@ final class StrengthWorkoutController: NSObject {
         SyncEngine.shared.send(writer.commit(session))
         clearResumeState()
         phase = .finished
+        // Ending during an exercise finishes it.
+        if let currentExercise, !loggedSets.isEmpty, !completedExerciseIDs.contains(currentExercise.id) {
+            completedExerciseIDs.append(currentExercise.id)
+        }
         let finalSnapshot = snapshot
         summary = WorkoutSummary(session: session)
         isActive = false   // a second End press (watch or phone) now does nothing
@@ -523,58 +538,17 @@ final class StrengthWorkoutController: NSObject {
     private func handle(motion event: MotionEvent) {
         switch event {
         case .rep(let rep):
-            switch phase {
-            case .lifting:
-                if provisional != nil {
-                    // Still provisional: keep checking the reps look like one steady set.
-                    let confirmed = startGate.add(gateRep(rep))
-                    if startGate.run.count == 1 {
-                        // Didn't match the earlier ones (setup movement first): the set starts here instead.
-                        liveReps = [rep]
-                        setStartedAt = rep.start
-                        motion.discardReps(before: rep.start.addingTimeInterval(-0.3))
-                    } else {
-                        liveReps.append(rep)
-                    }
-                    // Step counts arrive a few seconds late, so keep checking: walking drops the provisional set.
-                    if steps(from: liveReps[0].start.addingTimeInterval(-3), to: rep.end) >= 3 {
-                        dropProvisionalSet()
-                        return
-                    }
-                    if confirmed {
-                        if steps(from: liveReps[0].start.addingTimeInterval(-2), to: rep.end) >= 4 {
-                            // The watch counted steps meanwhile: that was walking around, not a set.
-                            dropProvisionalSet()
-                            return
-                        }
-                        provisional = nil
-                        provisionalTimeout?.cancel()
-                        startGate.reset()
-                        cancelRest()
-                    }
-                } else {
-                    liveReps.append(rep)
-                }
-                if provisional != nil { scheduleProvisionalTimeout(after: rep) }
-                Haptics.rep()
-            case .ready, .resting:
-                // Show the set from the very first rep so the lifter knows it's counting. It's provisional until
-                // three alike reps confirm it (see `provisional`); walking with steps never opens one.
-                guard !isWalking(around: rep), lastLoggedAt.map({ rep.start.timeIntervalSince($0) > 8 }) ?? true else { return }
-                provisional = phase
-                startGate.reset()
-                _ = startGate.add(gateRep(rep))
-                newRecords = []
-                setStartedAt = rep.start
-                liveReps = [rep]
-                restReps = []
-                motion.discardReps(before: rep.start.addingTimeInterval(-0.3))
-                phase = .lifting
-                scheduleProvisionalTimeout(after: rep)
-                Haptics.rep()
-            default:
-                return
-            }
+            received(rep)
+        case .recounted(let reps):
+            recounted(reps)
+        case .setResumed(let reps):
+            // More reps while the weight is waiting to be confirmed: the set wasn't over, so carry on with it.
+            guard phase == .logging, pendingTimes?.reason == .autoDetected, !isPendingTouched else { return }
+            pending = nil
+            pendingTimes = nil
+            liveReps = duringSet(reps)
+            phase = .lifting
+            Haptics.rep()
             publish()
         case .setEnded(let lastRepEnd):
             if provisional != nil, phase == .lifting {
@@ -590,10 +564,92 @@ final class StrengthWorkoutController: NSObject {
                 return
             }
             Task {
-                let reps = await motion.finish()
+                // Keep listening: two more reps like these reopen the set.
+                let reps = await motion.counted()
+                guard phase == .lifting else { return }
                 closeSet(reps: reps.isEmpty ? liveReps : reps, end: lastRepEnd, reason: .autoDetected)
             }
         }
+    }
+
+    /// Drops stray reps from before the set began (e.g. picking the dumbbells up).
+    private func duringSet(_ reps: [TimedRep]) -> [TimedRep] {
+        setStartedAt.map { start in reps.filter { $0.start >= start.addingTimeInterval(-0.5) } } ?? reps
+    }
+
+    /// The count was corrected: earlier movements turned out to be setup, or another signal sees the reps better.
+    private func recounted(_ reps: [TimedRep]) {
+        switch phase {
+        case .lifting where provisional == nil:
+            liveReps = duringSet(reps)
+            publish()
+        case .lifting:
+            // Not confirmed yet: judge the corrected reps from the start.
+            guard !reps.isEmpty else { return dropProvisionalSet() }
+            startGate.reset()
+            liveReps = []
+            for rep in reps where phase == .lifting { received(rep) }
+        case .ready, .resting:
+            for rep in reps { received(rep) }
+        default:
+            break
+        }
+    }
+
+    private func received(_ rep: TimedRep) {
+        switch phase {
+        case .lifting:
+            if provisional != nil {
+                // Still provisional: keep checking the reps look like one steady set.
+                let confirmed = startGate.add(gateRep(rep))
+                if startGate.run.count == 1 {
+                    // Didn't match the earlier ones (setup movement first): the set starts here instead.
+                    liveReps = [rep]
+                    setStartedAt = rep.start
+                    motion.discardReps(before: rep.start.addingTimeInterval(-0.3))
+                } else {
+                    liveReps.append(rep)
+                }
+                // Step counts arrive a few seconds late, so keep checking: walking drops the provisional set.
+                if steps(from: liveReps[0].start.addingTimeInterval(-3), to: rep.end) >= 3 {
+                    dropProvisionalSet()
+                    return
+                }
+                if confirmed {
+                    if steps(from: liveReps[0].start.addingTimeInterval(-2), to: rep.end) >= 4 {
+                        // The watch counted steps meanwhile: that was walking around, not a set.
+                        dropProvisionalSet()
+                        return
+                    }
+                    provisional = nil
+                    provisionalTimeout?.cancel()
+                    startGate.reset()
+                    cancelRest()
+                }
+            } else {
+                liveReps.append(rep)
+            }
+            if provisional != nil { scheduleProvisionalTimeout(after: rep) }
+            Haptics.rep()
+        case .ready, .resting:
+            // Show the set from the very first rep so the lifter knows it's counting. It's provisional until
+            // three alike reps confirm it (see `provisional`); walking with steps never opens one.
+            guard !isWalking(around: rep), lastLoggedAt.map({ rep.start.timeIntervalSince($0) > 8 }) ?? true else { return }
+            provisional = phase
+            startGate.reset()
+            _ = startGate.add(gateRep(rep))
+            newRecords = []
+            setStartedAt = rep.start
+            liveReps = [rep]
+            restReps = []
+            motion.discardReps(before: rep.start.addingTimeInterval(-0.3))
+            phase = .lifting
+            scheduleProvisionalTimeout(after: rep)
+            Haptics.rep()
+        default:
+            return
+        }
+        publish()
     }
 
     /// The watch counted steps just before or during this movement: walking between sets, not a rep.
@@ -641,8 +697,7 @@ final class StrengthWorkoutController: NSObject {
         provisional = nil
         provisionalTimeout?.cancel()
         guard let currentExercise else { return }
-        // Drop stray reps from before the set began (e.g. picking the dumbbells up).
-        let reps = setStartedAt.map { start in allReps.filter { $0.start >= start.addingTimeInterval(-0.5) } } ?? allReps
+        let reps = duringSet(allReps)
         let start = setStartedAt ?? reps.first?.start ?? end.addingTimeInterval(-30)
         var metrics = SetMetrics(
             heartRateAtStart: heartRate(at: start),
@@ -662,12 +717,13 @@ final class StrengthWorkoutController: NSObject {
         let id = UUID()
         // Untracked movements start the reps field from the last set instead of zero. Tracked ones add the
         // correction this lifter keeps making for this exercise (e.g. the watch always misses the last rep).
-        let learned = canCountReps ? RepCalibration.offset(queries.repCorrections(exerciseID: currentExercise.id)) : 0
+        let learned = canCountReps ? RepCalibration.offset(queries.repCorrections(exerciseID: currentExercise.id, since: RepCalibration.trustedSince)) : 0
         let repGuess = canCountReps ? max(reps.count + (reps.isEmpty ? 0 : learned), 0) : (loggedSets.last?.reps ?? 10)
         pending = PendingSet(setID: id, detectedReps: repGuess, suggestedWeight: suggested,
                              durationSeconds: end.timeIntervalSince(start), grind: metrics.grind)
         pendingTimes = (start, end, reason, metrics, reps)
         liveReps = reps
+        isPendingTouched = false
         phase = .logging
         Haptics.setEnded()
         publish()
@@ -732,7 +788,7 @@ final class StrengthWorkoutController: NSObject {
         heartSamples.append((date, bpm))
         if heartSamples.count > 4000 { heartSamples.removeFirst(1000) }
         heartRate = bpm
-        publish()
+        sendSnapshot() // nothing to resume changed, so only the phone needs to know
     }
 
     fileprivate func receive(energy: Double) {
@@ -756,6 +812,10 @@ final class StrengthWorkoutController: NSObject {
 
     private func publish() {
         saveResumeState()
+        sendSnapshot()
+    }
+
+    private func sendSnapshot() {
         guard let snapshot else { return }
         send(.snapshot(snapshot))
     }

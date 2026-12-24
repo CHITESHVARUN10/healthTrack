@@ -281,7 +281,7 @@ public final class CardioSession {
     /// Distance read off the treadmill console, entered after an indoor session. Overrides the watch's estimate.
     public var reportedDistanceMeters: Double?
     public var steps: Double?
-    /// JSON `[RoutePoint]` for outdoor sessions. Kept outside the main store row because it can be large.
+    /// The GPS track of outdoor sessions (see `RouteMath.encode`). Kept outside the main store row because it can be large.
     @Attribute(.externalStorage) public var routeData: Data?
     public var updatedAt: Date
 

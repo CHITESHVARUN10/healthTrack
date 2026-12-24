@@ -10,18 +10,40 @@ struct RouteDrawing {
     let analysis: RouteAnalysis
     let coordinates: [CLLocationCoordinate2D]
     let pieces: [Piece]
+    /// The pieces joined up between pauses, for the line drawn under them.
+    let stretches: [Stretch]
+    let splits: [RouteSplit]
+    let elevation: [(km: Double, meters: Double)]
     static let bands = 5
 
     struct Piece: Identifiable {
         let id: Int
         let range: ClosedRange<Int>
         let band: Int
+        let coordinates: [CLLocationCoordinate2D]
+    }
+
+    struct Stretch: Identifiable {
+        let id: Int
+        let coordinates: [CLLocationCoordinate2D]
     }
 
     init(_ points: [RoutePoint]) {
         analysis = RouteAnalysis(points)
-        coordinates = points.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
-        pieces = analysis.segments(bands: Self.bands).enumerated().map { Piece(id: $0.offset, range: $0.element.range, band: $0.element.band) }
+        let coordinates = points.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
+        self.coordinates = coordinates
+        pieces = analysis.segments(bands: Self.bands).enumerated().map { i, segment in
+            Piece(id: i, range: segment.range, band: segment.band, coordinates: Array(coordinates[segment.range]))
+        }
+        var joined: [ClosedRange<Int>] = []
+        for piece in pieces {
+            if let last = joined.last, last.upperBound == piece.range.lowerBound {
+                joined[joined.count - 1] = last.lowerBound...piece.range.upperBound
+            } else { joined.append(piece.range) }
+        }
+        stretches = joined.enumerated().map { Stretch(id: $0.offset, coordinates: Array(coordinates[$0.element])) }
+        splits = analysis.splits()
+        elevation = analysis.elevationProfile()
     }
 
     var start: CLLocationCoordinate2D? { coordinates.first }
@@ -94,12 +116,11 @@ struct RouteMapSection: View {
                         }
                     PaceLegend(drawing: drawing)
                     RouteFacts(drawing: drawing)
-                    let splits = drawing.analysis.splits()
-                    if splits.count > 1 {
+                    if drawing.splits.count > 1 {
                         PageHeading("Kilometre splits")
-                        SplitBars(splits: splits, drawing: drawing)
+                        SplitBars(splits: drawing.splits, drawing: drawing)
                     }
-                    if drawing.analysis.points.contains(where: { $0.alt != nil }) {
+                    if !drawing.elevation.isEmpty {
                         PageHeading("Elevation")
                         ElevationProfile(drawing: drawing)
                     }
@@ -241,8 +262,8 @@ private struct RouteLines: MapContent {
 
     var body: some MapContent {
         // Casing under everything keeps the colours readable on any map tile.
-        ForEach(drawing.pieces) { piece in
-            MapPolyline(coordinates: Array(drawing.coordinates[piece.range]))
+        ForEach(drawing.stretches) { stretch in
+            MapPolyline(coordinates: stretch.coordinates)
                 .stroke(casing.opacity(upTo == nil ? 1 : 0.55), style: StrokeStyle(lineWidth: width + 4, lineCap: .round, lineJoin: .round))
         }
         ForEach(drawing.pieces) { piece in
@@ -254,8 +275,7 @@ private struct RouteLines: MapContent {
     }
 
     private func visible(_ piece: RouteDrawing.Piece) -> [CLLocationCoordinate2D]? {
-        guard let upTo else { return Array(drawing.coordinates[piece.range]) }
-        if piece.range.upperBound <= upTo.index { return Array(drawing.coordinates[piece.range]) }
+        guard let upTo, piece.range.upperBound > upTo.index else { return piece.coordinates }
         guard piece.range.lowerBound <= upTo.index else { return nil }
         return Array(drawing.coordinates[piece.range.lowerBound...upTo.index]) + [upTo.head]
     }
@@ -364,16 +384,15 @@ private struct ElevationProfile: View {
     let drawing: RouteDrawing
 
     var body: some View {
-        let a = drawing.analysis
-        let samples = a.points.indices.compactMap { i in a.points[i].alt.map { (km: a.cumulative[i] / 1000, m: $0) } }
-        let low = (samples.map(\.m).min() ?? 0) - 4
+        let samples = drawing.elevation
+        let low = (samples.map(\.meters).min() ?? 0) - 4
         Chart(samples.indices, id: \.self) { i in
-            AreaMark(x: .value("Distance", samples[i].km), yStart: .value("Base", low), yEnd: .value("Altitude", samples[i].m))
+            AreaMark(x: .value("Distance", samples[i].km), yStart: .value("Base", low), yEnd: .value("Altitude", samples[i].meters))
                 .foregroundStyle(theme.accent(mode).opacity(0.18))
-            LineMark(x: .value("Distance", samples[i].km), y: .value("Altitude", samples[i].m))
+            LineMark(x: .value("Distance", samples[i].km), y: .value("Altitude", samples[i].meters))
                 .foregroundStyle(theme.accent(mode)).lineStyle(StrokeStyle(lineWidth: 2))
         }
-        .chartYScale(domain: low...((samples.map(\.m).max() ?? 0) + 4))
+        .chartYScale(domain: low...((samples.map(\.meters).max() ?? 0) + 4))
         .chartXAxisLabel("km").chartYAxisLabel("m")
         .frame(height: 120)
         .accessibilityLabel("Elevation along the route")
@@ -473,8 +492,7 @@ struct RouteReplay: View {
     private func head(_ sample: RouteSample?) -> (index: Int, head: CLLocationCoordinate2D)? {
         if finished { return nil }
         guard let sample else { return (0, drawing.coordinates.first ?? .init()) }
-        let index = (drawing.analysis.points.lastIndex { $0.t <= sample.t }) ?? 0
-        return (index, CLLocationCoordinate2D(latitude: sample.lat, longitude: sample.lon))
+        return (drawing.analysis.index(at: sample.t), CLLocationCoordinate2D(latitude: sample.lat, longitude: sample.lon))
     }
 
     private func play() {

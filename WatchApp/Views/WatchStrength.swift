@@ -361,6 +361,8 @@ struct WatchLog: View {
             strength.logPendingSet(weight: weight, reps: reps, feltEffort: effort)
         } discard: {
             if strength.pending?.setID == pending.setID { strength.discardPendingSet() }
+        } touched: {
+            strength.pendingTouched()
         }
         .task(id: pending.setID) {
             guard let id = strength.currentExercise?.id else { return }

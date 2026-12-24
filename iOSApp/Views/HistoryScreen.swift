@@ -2,38 +2,24 @@ import SwiftData
 import SwiftUI
 import WatchTrackKit
 
-private enum Visit: Identifiable {
-    case lift(WorkoutSession)
-    case cardio(CardioSession)
-
-    var id: UUID {
-        switch self { case .lift(let s): s.id; case .cardio(let s): s.id }
-    }
-    var date: Date {
-        switch self { case .lift(let s): s.startedAt; case .cardio(let s): s.startedAt }
-    }
-}
-
 struct HistoryScreen: View {
     @Environment(\.trainingTheme) private var theme
-    @Query(filter: #Predicate<WorkoutSession> { $0.endedAt != nil }) private var sessions: [WorkoutSession]
-    @Query(filter: #Predicate<CardioSession> { $0.endedAt != nil }) private var cardio: [CardioSession]
+    @Environment(PhoneAppModel.self) private var model
     @State private var selected: WorkoutSession?
     @State private var indoor: CardioSession?
     @State private var filter = ""
     @State private var day: Date?
+    /// How many to load. Doubles each time the end of the list comes up.
+    @State private var limit = Self.firstPage
+    @State private var page = Memo<(visits: [Visit], more: Bool)>()
+    private static let firstPage = 60
     #if DEBUG
     @State private var opened = false
     #endif
 
     var body: some View {
-        let visits = (sessions.map(Visit.lift) + cardio.map(Visit.cardio)).sorted { $0.date > $1.date }.filter { visit in
-            guard !filter.isEmpty else { return true }
-            switch visit {
-            case .lift(let session):
-                return session.dayTitle.localizedCaseInsensitiveContains(filter) || session.entries.contains { $0.exerciseName.localizedCaseInsensitiveContains(filter) }
-            case .cardio(let record): return record.mode.displayName.localizedCaseInsensitiveContains(filter)
-            }
+        let (visits, more) = page.value(for: [AnyHashable(model.revision), AnyHashable(filter), AnyHashable(limit)]) {
+            model.queries.visits(matching: filter, limit: limit)
         }
         NavigationStack {
             LogPage {
@@ -85,10 +71,13 @@ struct HistoryScreen: View {
                         }
                         if theme.id == .imprint { ImprintRule() }
                     }
+                    if more, day == nil {
+                        Color.clear.frame(height: 1).id(limit).onAppear { limit *= 2 }
+                    }
                 }.buttonStyle(.plain)
             }
             .printNavigation(theme, title: "History", context: (day ?? .now).formatted(.dateTime.month(.wide).year()))
-            .onChange(of: filter) { day = nil }
+            .onChange(of: filter) { day = nil; limit = Self.firstPage }
             .toolbar {
                 if theme.id == .imprint {
                     NavigationLink { RecordsWall() } label: { Label("Records", systemImage: "medal") }
@@ -99,6 +88,8 @@ struct HistoryScreen: View {
             .navigationDestination(item: $selected) { SessionDetail(session: $0) }
             .onAppear {
                 #if DEBUG
+                let context = model.container.mainContext
+                let cardio = (try? context.fetch(FetchDescriptor<CardioSession>(predicate: #Predicate { $0.endedAt != nil }))) ?? []
                 if Review.isOneOf("route", "routeReplay", "routeSplits"), !opened {
                     opened = true
                     let kind: CardioMode = Review.isOneOf("walk") ? .walk : .run
@@ -110,7 +101,8 @@ struct HistoryScreen: View {
                 }
                 if ProcessInfo.processInfo.arguments.contains("-history"), !opened {
                     opened = true
-                    selected = sessions.filter { $0.dayTitle == "Arms" }.max { $0.startedAt < $1.startedAt }
+                    let sessions = try? context.fetch(FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.endedAt != nil && $0.dayTitle == "Arms" }))
+                    selected = sessions?.max { $0.startedAt < $1.startedAt }
                 }
                 #endif
             }

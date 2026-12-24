@@ -185,6 +185,7 @@ struct MediaImage: View {
     var full = false
     var fill = true
     @State private var image: UIImage?
+    @State private var shown: UUID?
     @State private var loading = true
     @State private var retry = 0
 
@@ -206,13 +207,15 @@ struct MediaImage: View {
             }
             .clipped()
             .task(id: "\(row.id)-\(library.revision)-\(retry)") {
-                image = nil
+                // Another photo's picture must go at once; an older copy of this one can stay until the new one is here.
+                if shown != row.id || row.isMissing { image = nil }
                 guard !row.isMissing else { return }
                 loading = true
                 let size = full ? CGSize(width: 600, height: 850) : CGSize(width: 180, height: 240)
                 let result = await library.image(for: row, size: size, contentMode: fill ? .aspectFill : .aspectFit)
                 guard !Task.isCancelled else { return }
                 image = result
+                shown = row.id
                 loading = false
             }
     }

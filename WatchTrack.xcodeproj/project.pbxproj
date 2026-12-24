@@ -52,6 +52,7 @@
 		89AC8F551846FBE32F78596C /* StrengthWorkoutController.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE1F2B6C7FF151A6C82FD482 /* StrengthWorkoutController.swift */; };
 		8DDD933E29ADA47017FB53A6 /* WatchSamples.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3BFBC36F32D62ADFF2B2A60 /* WatchSamples.swift */; };
 		926B74FFD54BD7AFC2875667 /* RotationEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C65F0044D4F55CDF2BACE4E /* RotationEditor.swift */; };
+		92E81448E641B7778221EF01 /* DoneToday.swift in Sources */ = {isa = PBXBuildFile; fileRef = F89B9A2EA9675DE8DD9D98FA /* DoneToday.swift */; };
 		933690F06E5D4B464AA60913 /* WorkoutArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A4272E250E84A5EA7CB8F4 /* WorkoutArt.swift */; };
 		9412A8C70C93B783FF289F79 /* TrainingMarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3ADA7321D62963A8D4F1CFD4 /* TrainingMarks.swift */; };
 		988698F32AAA4999A32C74C9 /* TapeMeasurements.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7740BBEC4FF4C5751DCB3683 /* TapeMeasurements.swift */; };
@@ -99,6 +100,7 @@
 		E0CF4948A1585AB4F14D7DA6 /* TrainingStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 765F507B7900A7221CC12EB0 /* TrainingStyle.swift */; };
 		E0FB6D7A67322A1B88EB171A /* SplitSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B6733C10558131C081E78D8 /* SplitSetup.swift */; };
 		E2055D3B1C55C4E2BBD49393 /* PhoneCardio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37008C8BB8FB1BB1EAC480C0 /* PhoneCardio.swift */; };
+		E2ACFA5A812E08714EEE504F /* Memo.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C181B2CDD319F7409A05C4 /* Memo.swift */; };
 		E46217ED39834DC387B024A6 /* WatchTrackKit in Frameworks */ = {isa = PBXBuildFile; productRef = D75AF37821A827225358AC53 /* WatchTrackKit */; };
 		E500210E06F4AF144CCAF241 /* WorkoutArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A4272E250E84A5EA7CB8F4 /* WorkoutArt.swift */; };
 		E519D53352F2A041C107AE59 /* ManropeMedium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 5FDD1C9DA613291519453933 /* ManropeMedium.ttf */; };
@@ -206,6 +208,7 @@
 		A00B15FED2FFFE4593A4BCA1 /* WatchTrackWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = WatchTrackWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1A54013C2708BA65C321C38 /* PhoneCardioTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneCardioTracker.swift; sourceTree = "<group>"; };
 		A8280E74903087CCB7B74EF8 /* WatchTrackLive.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = WatchTrackLive.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A8C181B2CDD319F7409A05C4 /* Memo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Memo.swift; sourceTree = "<group>"; };
 		AD8F348619BC51DC7625B013 /* WorkoutActivityViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutActivityViews.swift; sourceTree = "<group>"; };
 		B7110EE30B60B66CF09BD1DD /* WatchTrackApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchTrackApp.swift; sourceTree = "<group>"; };
 		C143CF2BC38D40CF30728B4B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -226,6 +229,7 @@
 		EFCF28FB921718E180EDD826 /* WorkoutIllustrations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutIllustrations.swift; sourceTree = "<group>"; };
 		F0A4272E250E84A5EA7CB8F4 /* WorkoutArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutArt.swift; sourceTree = "<group>"; };
 		F4E622A9BC45A360278F50DE /* ImprintStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImprintStyle.swift; sourceTree = "<group>"; };
+		F89B9A2EA9675DE8DD9D98FA /* DoneToday.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DoneToday.swift; sourceTree = "<group>"; };
 		F8A9549F4577826445D435E3 /* Trail.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Trail.xcassets; sourceTree = "<group>"; };
 		FB8F7ED0B2344009C5C1C52D /* LiveWorkoutMirror.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveWorkoutMirror.swift; sourceTree = "<group>"; };
 		FBE08511725601421748BA9A /* RecordsWall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordsWall.swift; sourceTree = "<group>"; };
@@ -266,6 +270,7 @@
 		278570F038B40BDD45E57716 /* App */ = {
 			isa = PBXGroup;
 			children = (
+				A8C181B2CDD319F7409A05C4 /* Memo.swift */,
 				B7110EE30B60B66CF09BD1DD /* WatchTrackApp.swift */,
 			);
 			path = App;
@@ -320,6 +325,7 @@
 			children = (
 				22DACED4E64B776FDED8F3F9 /* BodyScreen.swift */,
 				186039A4774C136237110956 /* CaptureScreen.swift */,
+				F89B9A2EA9675DE8DD9D98FA /* DoneToday.swift */,
 				53A80B324B0623B45D7E6D84 /* HistoryScreen.swift */,
 				EDA585A3DBD508D01463D9BE /* ImprintCharts.swift */,
 				21BDF699FFAF6B940B2DBE67 /* ImprintComparison.swift */,
@@ -696,6 +702,7 @@
 				4242DF81241629D3CA969332 /* BodyTracker.swift in Sources */,
 				D57684952218FA7DAC935CBF /* CaptureScreen.swift in Sources */,
 				4118976B6853FF40CF2592F9 /* DemoData.swift in Sources */,
+				92E81448E641B7778221EF01 /* DoneToday.swift in Sources */,
 				D473181787FCB97D33721203 /* HistoryScreen.swift in Sources */,
 				D084BA8288132BAB7E4FDC8F /* ImprintCharts.swift in Sources */,
 				B7ACF86C7CDC66A449B4009A /* ImprintComparison.swift in Sources */,
@@ -706,6 +713,7 @@
 				6E30BFE43795E32A1E00E914 /* LiveWorkoutMirror.swift in Sources */,
 				27D9836A87FB4B6D7D26A0FA /* MediaLibrary.swift in Sources */,
 				5858630BAA855CA2246E5717 /* MediaTimeline.swift in Sources */,
+				E2ACFA5A812E08714EEE504F /* Memo.swift in Sources */,
 				DC760A2FCC499F14A973BD54 /* MirroredWorkout.swift in Sources */,
 				E2055D3B1C55C4E2BBD49393 /* PhoneCardio.swift in Sources */,
 				002B0E1CCFB6B6ACDF4CD10D /* PhoneCardioTracker.swift in Sources */,
@@ -952,6 +960,7 @@
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEPLOYMENT_POSTPROCESSING = YES;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -969,6 +978,9 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRIP_INSTALLED_PRODUCT = YES;
+				STRIP_STYLE = all;
+				STRIP_SWIFT_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;

@@ -50,6 +50,10 @@ struct LiveHero: View {
                 Text("\(state.reps)")
                     .font(look.theme.figure(size))
                     .foregroundStyle(look.work)
+            } else if state.phase == .finished {
+                Text(WorkoutFormat.time((state.endedAt ?? .now).timeIntervalSince(attributes.startedAt)))
+                    .font(look.theme.figure(size * 0.62))
+                    .foregroundStyle(look.ink)
             } else {
                 Text(timerInterval: attributes.startedAt...Date.distantFuture, countsDown: false, showsHours: true)
                     .font(look.theme.figure(size * 0.62))
@@ -122,7 +126,8 @@ struct LiveSets: View {
 
 extension LiveState {
     var headline: String {
-        guard let exercise else { return phase == .finished ? "Workout done" : "Choosing exercise" }
+        if phase == .finished { return "Workout done" }
+        guard let exercise else { return "Choosing exercise" }
         return phase == .ready || phase == .choosing ? exercise : "\(exercise), set \(setNumber)"
     }
 
@@ -133,7 +138,7 @@ extension LiveState {
         case .lifting: "Counting reps on your watch"
         case .logging: "Confirm the weight on your watch"
         case .resting: "Rest. Lift again to start set \(setNumber)"
-        case .finished: "\(exercisesDone) exercises logged"
+        case .finished: exercisesDone == 1 ? "1 exercise logged" : "\(exercisesDone) exercises logged"
         }
     }
 

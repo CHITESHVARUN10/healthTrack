@@ -121,19 +121,23 @@ public extension TrainingSplit {
 }
 
 public extension WorkoutSession {
-    var record: SessionRecord {
+    var record: SessionRecord { record(entries: orderedEntries.map { $0.record(sets: $0.sets) }) }
+
+    internal func record(entries: [EntryRecord]) -> SessionRecord {
         SessionRecord(id: id, startedAt: startedAt, endedAt: endedAt, splitID: splitID, splitDayIndex: splitDayIndex,
                       splitDayID: splitDayID, oneOff: oneOff, dayTitle: dayTitle, source: source, averageHeartRate: averageHeartRate, maxHeartRate: maxHeartRate,
-                      activeEnergyKcal: activeEnergyKcal, updatedAt: updatedAt,
-                      entries: orderedEntries.map { entry in
-                          EntryRecord(id: entry.id, order: entry.order, exerciseID: entry.exerciseID, exerciseName: entry.exerciseName,
-                                      muscle: entry.muscle,
-                                      sets: entry.orderedSets.map { s in
-                                          SetRecord(id: s.id, order: s.order, startedAt: s.startedAt, endedAt: s.endedAt, reps: s.reps,
-                                                    detectedReps: s.detectedReps, weight: s.weight, unit: s.unit, feltEffort: s.feltEffort,
-                                                    endReason: s.endReason, metrics: s.metrics)
-                                      })
-                      })
+                      activeEnergyKcal: activeEnergyKcal, updatedAt: updatedAt, entries: entries)
+    }
+}
+
+extension ExerciseEntry {
+    func record(sets: [SetLog]) -> EntryRecord {
+        EntryRecord(id: id, order: order, exerciseID: exerciseID, exerciseName: exerciseName, muscle: muscle,
+                    sets: sets.map { s in
+                        SetRecord(id: s.id, order: s.order, startedAt: s.startedAt, endedAt: s.endedAt, reps: s.reps,
+                                  detectedReps: s.detectedReps, weight: s.weight, unit: s.unit, feltEffort: s.feltEffort,
+                                  endReason: s.endReason, metrics: s.metrics)
+                    }.sorted { $0.order < $1.order })
     }
 }
 
@@ -158,6 +162,26 @@ public struct SyncApplier {
     /// Returns true when the store changed.
     @discardableResult
     public func apply(_ item: SyncItem) throws -> Bool {
+        let changed = try change(item)
+        if changed { try context.save() }
+        return changed
+    }
+
+    /// Applies a whole message with one save. If that save fails, the records go in one at a time, so a bad one
+    /// can't take the others with it.
+    public func apply(_ items: [SyncItem]) {
+        var changed = false
+        for item in items where (try? change(item)) == true { changed = true }
+        guard changed else { return }
+        do { try context.save() } catch {
+            context.rollback()
+            for item in items {
+                do { try apply(item) } catch { context.rollback() }
+            }
+        }
+    }
+
+    private func change(_ item: SyncItem) throws -> Bool {
         let changed: Bool
         switch item {
         case .split(let r): changed = try apply(r)
@@ -170,7 +194,6 @@ public struct SyncApplier {
         case .tape(let r): changed = try apply(r)
         case .delete(let t): changed = try apply(t)
         }
-        if changed { try context.save() }
         return changed
     }
 

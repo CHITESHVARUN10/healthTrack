@@ -1,5 +1,6 @@
 import ActivityKit
 import Foundation
+import UIKit
 import WatchTrackKit
 
 /// Mirrors the watch workout into a Live Activity on the lock screen and in the Dynamic Island.
@@ -36,7 +37,8 @@ final class LiveActivityController {
         push(state)
     }
 
-    /// Ends the activity for a finished workout. The final card stays on the lock screen for a few minutes.
+    /// Ends the activity for a finished workout. The final card shows the total time for half a minute, or goes at
+    /// once when the app is open and showing the result itself.
     func end(sessionID: UUID, final: LiveState? = nil) {
         guard let activity, activity.attributes.sessionID == sessionID else { return }
         self.activity = nil
@@ -44,9 +46,11 @@ final class LiveActivityController {
         restStart = nil
         var last = final ?? activity.content.state
         last.phase = .finished
+        last.endedAt = .now
         let content = ActivityContent(state: last, staleDate: nil)
         let id = activity.id
-        Task { await Self.end(id, content, dismissal: .after(.now.addingTimeInterval(5 * 60))) }
+        let dismissal: ActivityUIDismissalPolicy = UIApplication.shared.applicationState == .active ? .immediate : .after(.now.addingTimeInterval(30))
+        Task { await Self.end(id, content, dismissal: dismissal) }
     }
 
     /// Ends every WatchTrack card (used when no workout is running, to clear one left behind).

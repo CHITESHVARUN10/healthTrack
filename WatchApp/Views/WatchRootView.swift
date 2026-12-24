@@ -70,8 +70,9 @@ private struct WatchHome: View {
     @Environment(WatchAppModel.self) private var model
     @Environment(\.scenePhase) private var phase
     @Query(filter: #Predicate<TrainingSplit> { $0.isActive }) private var splits: [TrainingSplit]
-    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
-    @Query(sort: \CardioSession.startedAt, order: .reverse) private var runs: [CardioSession]
+    /// Recent enough for this week's marks and the last time each day was trained; not the whole history.
+    @Query private var sessions: [WorkoutSession]
+    @Query private var runs: [CardioSession]
     @Binding var busy: Bool
     @State private var selection: UUID?
     @State private var free = false
@@ -79,6 +80,14 @@ private struct WatchHome: View {
     /// For a day picked here that isn't the suggested one: true = just today, false = rotation continues from it.
     @State private var oneOff: Bool?
     @State private var asking: UUID?
+
+    init(busy: Binding<Bool>) {
+        _busy = busy
+        let today = Calendar.current.startOfDay(for: .now)
+        let month = today.addingTimeInterval(-45 * 86_400), week = today.addingTimeInterval(-8 * 86_400)
+        _sessions = Query(filter: #Predicate { $0.startedAt >= month }, sort: \WorkoutSession.startedAt, order: .reverse)
+        _runs = Query(filter: #Predicate { $0.startedAt >= week }, sort: \CardioSession.startedAt, order: .reverse)
+    }
 
     var body: some View {
         let split = splits.first
@@ -99,8 +108,7 @@ private struct WatchHome: View {
         let lifts = (day?.exerciseIDs ?? []).compactMap { model.queries.exercise(id: $0) }
         let names = lifts.map(\.name)
         let previous = theme.id == .imprint ? lifts.map { lift -> TodayPlan.Previous? in
-            let sets = sessions.lazy.filter(\.isFinished).flatMap(\.entries)
-                .first { $0.exerciseID == lift.id && !$0.sets.isEmpty }?.orderedSets ?? []
+            let sets = model.queries.previousSets(exerciseID: lift.id, finishedOnly: true)
             let unit = model.profile.unit
             guard let set = sets.max(by: { $0.unit.convert($0.weight, to: unit) < $1.unit.convert($1.weight, to: unit) }) else { return nil }
             let weight = WorkoutFormat.number(set.unit.convert(set.weight, to: unit))
@@ -110,7 +118,8 @@ private struct WatchHome: View {
         let data = TodayPlan(title: day?.title, index: day.flatMap { d in split?.position(of: d) }, days: split?.days.count ?? 0,
                              isRest: day?.isRest ?? false, exercises: names, previous: previous,
                              previousSets: last?.entries.reduce(0) { $0 + $1.sets.count },
-                             steps: steps.map(Int.init), week: week, swapNote: swapNote)
+                             steps: steps.map(Int.init), week: week, swapNote: swapNote,
+                             doneToday: selection == nil && !free ? model.queries.finishedToday(split: split)?.dayTitle : nil)
         Dashboard(plan: data) { first in
             if let day, day.isRest {
                 let writer = SessionWriter(context: model.container.mainContext)
@@ -193,6 +202,8 @@ struct TodayPlan {
     var week: [Bool]
     /// Shown instead of "Day 2 of 3" when today's day was swapped.
     var swapNote: String?
+    /// Title of the workout already finished today; the plan is then the next one.
+    var doneToday: String?
 }
 
 struct Dashboard<Days: View, Cardio: View>: View {
@@ -219,7 +230,7 @@ struct Dashboard<Days: View, Cardio: View>: View {
                                                             startPoint: .leading, endPoint: .trailing))
                                     .clipShape(PixelKey())
                                 VStack(alignment: .leading, spacing: 0) {
-                                    Text(plan.swapNote ?? plan.index.map { "Day \($0 + 1) of \(plan.days)" } ?? "Today").glance(W.note)
+                                    Text(plan.doneToday.map { "\($0) done. Next up" } ?? plan.swapNote ?? plan.index.map { "Day \($0 + 1) of \(plan.days)" } ?? "Today").glance(W.note)
                                         .foregroundStyle(theme.action)
                                     Text(plan.title ?? "Strength").fitLine(theme.heading(36))
                                 }.frame(maxWidth: .infinity, alignment: .leading)

@@ -55,25 +55,15 @@ struct FreshRecords: View {
 struct RecordsWall: View {
     @Environment(\.trainingTheme) private var theme
     @Environment(PhoneAppModel.self) private var model
-    @Query(sort: \PersonalRecord.achievedAt, order: .reverse) private var rows: [PersonalRecord]
     @State private var manual = false
     @State private var filter = ""
     @State private var showingCardio = false
     @State private var reviewed = false
-
-    private var subjects: [PersonalRecord] {
-        let matches = rows.filter {
-            $0.subjectID.hasPrefix("cardio-") == showingCardio &&
-            (filter.isEmpty || $0.subjectName.localizedCaseInsensitiveContains(filter))
-        }
-        let grouped = Dictionary(grouping: matches, by: \.subjectID)
-        return grouped.values.compactMap { values in
-            let primary: RecordKind = showingCardio ? .longestDistance : .heaviestWeight
-            return values.first { $0.kind == primary } ?? values.first
-        }.sorted { $0.subjectName.localizedStandardCompare($1.subjectName) == .orderedAscending }
-    }
+    @State private var best = Memo<[PersonalRecord]>()
 
     var body: some View {
+        let subjects = best.value(for: [model.revision, showingCardio ? 1 : 0]) { model.records.headlines(cardio: showingCardio) }
+            .filter { filter.isEmpty || $0.subjectName.localizedCaseInsensitiveContains(filter) }
         LogPage {
             if theme.id == .imprint {
                 ImprintTitle("Records")
@@ -149,8 +139,15 @@ struct RecordsWall: View {
 struct SubjectRecords: View {
     @Environment(\.trainingTheme) private var theme
     @Environment(PhoneAppModel.self) private var model
-    @Query(sort: \PersonalRecord.achievedAt, order: .reverse) private var records: [PersonalRecord]
-    private var rows: [PersonalRecord] { records.filter { $0.subjectID == id } }
+    /// Not a `@Query`: one filtered in `init` starts over with every redraw behind a navigation link, without end.
+    @State private var saved = Memo<[PersonalRecord]>()
+    private var rows: [PersonalRecord] {
+        saved.value(for: [AnyHashable(model.revision), AnyHashable(id)]) {
+            let id = id
+            return (try? model.container.mainContext.fetch(FetchDescriptor<PersonalRecord>(
+                predicate: #Predicate { $0.subjectID == id }, sortBy: [SortDescriptor(\.achievedAt, order: .reverse)]))) ?? []
+        }
+    }
     @State private var expanded: Set<RecordKind> = []
     let id: String
     let name: String
@@ -230,8 +227,14 @@ private struct RecordDetail: View {
     @Environment(\.trainingTheme) private var theme
     @Environment(PhoneAppModel.self) private var model
     @Environment(\.colorScheme) private var mode
-    @Query(sort: \ProgressMedia.capturedAt) private var media: [ProgressMedia]
-    private var videos: [ProgressMedia] { media.filter { $0.linkedRecordID == record.id } }
+    @State private var linked = Memo<[ProgressMedia]>()
+    private var videos: [ProgressMedia] {
+        linked.value(for: [AnyHashable(model.revision), AnyHashable(record.id)]) {
+            let id: UUID? = record.id
+            return (try? model.container.mainContext.fetch(FetchDescriptor<ProgressMedia>(
+                predicate: #Predicate { $0.linkedRecordID == id }, sortBy: [SortDescriptor(\.capturedAt)]))) ?? []
+        }
+    }
     let record: PersonalRecord
     @State private var importing = false
     @State private var recording = false
